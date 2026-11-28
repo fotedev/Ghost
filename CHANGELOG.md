@@ -5,7 +5,7 @@ All notable changes to GHOST are documented here. Versions are Git tags
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.8.0] - 2026-11-28
 
 ### Added
 - **ZCode reset hardening (2026-11-28)** — the new fixture tests exposed and
