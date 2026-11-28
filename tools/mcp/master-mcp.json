@@ -64,6 +64,19 @@
       "enabled": true,
       "only": ["windsurf"]
     },
+    "supabase-masnu-x": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "C:/Users/FOTE/Tools/supabase-mcp/node_modules/@supabase/mcp-server-supabase/dist/cli.js",
+        "--project-ref",
+        "${SUPABASE_PROJECT_REF_MASNUX}"
+      ],
+      "env": {
+        "SUPABASE_ACCESS_TOKEN": "${SUPABASE_ACCESS_TOKEN_MASNUX}"
+      },
+      "enabled": true
+    },
     "github": {
       "type": "http",
       "url": "https://api.githubcopilot.com/mcp/",
