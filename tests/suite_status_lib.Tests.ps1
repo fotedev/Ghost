@@ -272,3 +272,120 @@ Describe 'Suite status lib - functional classifier (fake snapshots)' {
         }
     }
 }
+
+Describe 'Suite status lib - window classifier (fake snapshots, TA-2 remainder 2026-11-28)' {
+    BeforeAll {
+        . (Join-Path $PSScriptRoot "..\tools\suite_status_lib.ps1")
+        function New-FakeProc {
+            param([int]$Id, [int]$Parent, [string]$Name, [string]$Cmd)
+            [pscustomobject]@{ ProcessId = $Id; ParentProcessId = $Parent; Name = $Name; CommandLine = $Cmd }
+        }
+        # Fake Get-Process-shaped window factory (Id = the pid the climb starts from)
+        function New-FakeWin {
+            param([int]$Id, [long]$Handle, [string]$Title)
+            [pscustomobject]@{ Id = $Id; MainWindowHandle = $Handle; MainWindowTitle = $Title }
+        }
+    }
+
+    It 'window classifier vocabulary is in the lib raw text (never guessed)' {
+        $libPath = (Resolve-Path (Join-Path $PSScriptRoot "..\tools\suite_status_lib.ps1")).Path
+        $raw = [System.IO.File]::ReadAllText($libPath)
+        ($raw -match "'bare main'") | Should -BeTrue
+        ($raw -match "'ambiguous title'") | Should -BeTrue
+        ($raw -match "'unclassifiable'") | Should -BeTrue
+        ($raw -match "Copy-exe identity FIRST") | Should -BeTrue
+    }
+
+    It 'attributes a window by its copy-exe root (definitive exe-copy signal)' {
+        $procs = @(
+            (New-FakeProc -Id 100 -Parent 1 -Name 'ZCode-Blue.exe' -Cmd '"C:\install\ZCode-Blue.exe"'),
+            (New-FakeProc -Id 101 -Parent 100 -Name 'ZCode-Blue.exe' -Cmd '"C:\install\ZCode-Blue.exe" --type=renderer')
+        )
+        $wins = @((New-FakeWin -Id 100 -Handle 0x210001 -Title 'ZCode'))
+        $rows = @(Get-GhostSuiteWindowClassification -Suite zcode -Procs $procs -Windows $wins)
+        $rows.Count | Should -Be 1
+        $rows[0].Instance | Should -Be 'Second'
+        $rows[0].Color | Should -Be 'Blue'
+        $rows[0].Signal | Should -Be 'exe copy'
+    }
+
+    It 'climbs from a renderer window pid to the root and claims via the subtree markers' {
+        $procs = @(
+            (New-FakeProc -Id 200 -Parent 1 -Name 'ZCode.exe' -Cmd '"C:\install\ZCode.exe"'),
+            (New-FakeProc -Id 201 -Parent 200 -Name 'ZCode.exe' -Cmd '"C:\install\ZCode.exe" --type=utility --user-data-dir=C:\Users\X\AppData\Roaming\ZCode-Third')
+        )
+        $wins = @((New-FakeWin -Id 200 -Handle 0x210002 -Title 'ZCode Green'))
+        $rows = @(Get-GhostSuiteWindowClassification -Suite zcode -Procs $procs -Windows $wins)
+        $rows[0].Instance | Should -Be 'Third'
+        $rows[0].Signal | Should -Be 'markers'
+    }
+
+    It 'copy-exe identity wins even mid-splash (root cmdline before any child exists)' {
+        $procs = @(New-FakeProc -Id 300 -Parent 1 -Name 'ZCode-Red.exe' -Cmd '"C:\install\ZCode-Red.exe"')
+        $wins = @((New-FakeWin -Id 300 -Handle 0x210003 -Title 'ZCode'))
+        $rows = @(Get-GhostSuiteWindowClassification -Suite zcode -Procs $procs -Windows $wins)
+        $rows[0].Instance | Should -Be 'Fifth'
+        $rows[0].Signal | Should -Be 'exe copy' -Because 'the root IS the clone copy even before children carry markers'
+    }
+
+    It 'an unmarked tree is the suite Primary (bare-launch rule)' {
+        $procs = @(
+            (New-FakeProc -Id 400 -Parent 1 -Name 'ZCode.exe' -Cmd '"C:\install\ZCode.exe"'),
+            (New-FakeProc -Id 401 -Parent 400 -Name 'ZCode.exe' -Cmd '"C:\install\ZCode.exe" --type=renderer')
+        )
+        $wins = @((New-FakeWin -Id 400 -Handle 0x210004 -Title 'ZCode'))
+        $rows = @(Get-GhostSuiteWindowClassification -Suite zcode -Procs $procs -Windows $wins)
+        $rows[0].Instance | Should -Be 'Primary'
+        $rows[0].Signal | Should -Be 'bare main'
+    }
+
+    It 'an autoclaw2 stock-exe main carries the honest stock-exe note on the bare-main row' {
+        $procs = @(New-FakeProc -Id 500 -Parent 1 -Name 'AutoClaw2.exe' -Cmd '"C:\install\AutoClaw2.exe"')
+        $wins = @((New-FakeWin -Id 500 -Handle 0x210005 -Title 'AutoClaw'))
+        $rows = @(Get-GhostSuiteWindowClassification -Suite autoclaw2 -Procs $procs -Windows $wins)
+        $rows[0].Instance | Should -Be 'Primary'
+        $rows[0].Note | Should -Match 'stock-exe clones \(env-only markers\)'
+    }
+
+    It 'a WMI-miss window falls back to the title map (single match = title signal)' {
+        $wins = @((New-FakeWin -Id 900 -Handle 0x210006 -Title 'OpenCode Yellow'))
+        $rows = @(Get-GhostSuiteWindowClassification -Suite opencode -Procs @() -Windows $wins)
+        $rows[0].Instance | Should -Be 'c2'
+        $rows[0].Color | Should -Be 'Yellow'
+        $rows[0].Signal | Should -Be 'title'
+    }
+
+    It '>1 WMI-miss windows sharing one mapped title all report ambiguous (stamping skipped upstream)' {
+        $wins = @(
+            (New-FakeWin -Id 910 -Handle 0x210007 -Title 'OpenCode Green'),
+            (New-FakeWin -Id 911 -Handle 0x210008 -Title 'OpenCode Green')
+        )
+        $rows = @(Get-GhostSuiteWindowClassification -Suite opencode -Procs @() -Windows $wins)
+        $rows.Count | Should -Be 2
+        foreach ($row in $rows) {
+            $row.Instance | Should -Be '' -Because 'an ambiguous title never claims an instance'
+            $row.Signal | Should -Be 'ambiguous title'
+            $row.Note | Should -Match 'ambiguous'
+        }
+    }
+
+    It 'a WMI-miss zcode window titled bare "ZCode" is unclassifiable (Primary never guesses from the bare title)' {
+        $wins = @((New-FakeWin -Id 920 -Handle 0x210009 -Title 'ZCode'))
+        $rows = @(Get-GhostSuiteWindowClassification -Suite zcode -Procs @() -Windows $wins)
+        $rows[0].Instance | Should -Be ''
+        $rows[0].Signal | Should -Be 'unclassifiable'
+        $rows[0].Note | Should -Match 'never guessed'
+    }
+
+    It 'an autoclaw2 WMI-miss window is unclassifiable (env-only suite, empty title map)' {
+        $wins = @((New-FakeWin -Id 930 -Handle 0x21000A -Title 'AutoClaw'))
+        $rows = @(Get-GhostSuiteWindowClassification -Suite autoclaw2 -Procs @() -Windows $wins)
+        $rows[0].Signal | Should -Be 'unclassifiable'
+        $rows[0].Note | Should -Match 'no title-map match'
+    }
+
+    It 'the terminal-agent suites have no window surface (ValidateSet rejects them)' {
+        { Get-GhostSuiteWindowClassification -Suite claudecode -Procs @() -Windows @() } | Should -Throw
+        { Get-GhostSuiteWindowClassification -Suite codex -Procs @() -Windows @() } | Should -Throw
+    }
+}

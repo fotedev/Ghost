@@ -414,11 +414,27 @@ tools/suite_status_lib.ps1         # ONE shared cross-suite instance classifier 
                                    #   exactly while the app runs, gone after stop - a HELD lock
                                    #   claims a stock-exe clone, so autoclaw2 is no longer
                                    #   blanket-UNCLASSIFIABLE); the per-color AutoClaw2 exe
-                                   #   copies exist (Blue/Green/Orange/Red) - still untouched:
-                                   #   the two taskbar watchers (window->instance needs a new lib
-                                   #   API) + the four reset kill-target resolvers (kill-safety:
-                                   #   the lib keeps WMI-race empty-cmdline candidates the resets
-                                   #   deliberately exclude);
+                                   #   copies exist (Blue/Green/Orange/Red); TA-2 closure
+                                   #   (2026-11-28 p.m.): the WINDOW classifier joined the lib
+                                   #   as Get-GhostSuiteWindowClassification -Suite
+                                   #   zcode|autoclaw2|cline|opencode (per-WINDOW rows
+                                   #   {ProcessId, MainWindowHandle, MainWindowTitle,
+                                   #   Instance, Color, Signal, Note}; root climb ->
+                                   #   copy-exe-first on the ROOT cmdline -> subtree-marker
+                                   #   BFS -> bare-launch Primary; WMI-miss windows fall
+                                   #   back to the TitleMap with the ambiguity guard - >1
+                                   #   WMI-miss window sharing a title = all skip loudly;
+                                   #   honest 'ambiguous title'/'unclassifiable' rows, never
+                                   #   guessed; the terminal agents have no window surface
+                                   #   and are rejected by the ValidateSet) - BOTH taskbar
+                                   #   watchers consume it now (their inline Get-WindowInstance
+                                   #   copies retired) while keeping their AUMID tables,
+                                   #   stamping/kick mechanics, the suite watcher's store-read
+                                   #   honest-limit policy and the ZCode v6-title race +
+                                   #   bare-title never-guess rules watcher-side; the four
+                                   #   reset kill-target resolvers stay deliberately
+                                   #   un-migrated (kill-safety: the lib keeps WMI-race
+                                   #   empty-cmdline candidates the resets exclude);
 tools/status_all_instances.ps1     # the unified READ-ONLY "who's running" report
                                    #   (Maintenance [6] = gid 126; Terminal Agents [4] =
                                    #   gid 130 with -Suites claudecode): every suite +
@@ -429,7 +445,12 @@ tools/                             # reviewed utilities (block_qoder_domains.ps1
                                    #   watch_zcode_captcha.ps1 — captcha-stall watchdog
                                    #     (Telegram creds via params or .envlocal at repo root);
                                    #   watch_zcode_taskbar.ps1 — resident taskbar-identity
-                                   #     watcher (ZCode submenu [26]; every 5s re-stamps
+                                   #     watcher (ZCode submenu [26]; TA-2 closure 2026-11-28:
+                                   #     per-window classification rides
+                                   #     Get-GhostSuiteWindowClassification, first dedicated
+                                   #     test file tests/watch_zcode_taskbar.Tests.ps1 -
+                                   #     CRLF-only pins, the subject ships BOM-less;
+                                   #     every 5s re-stamps
                                    #     System.AppUserModel.ID on each ZCode main window
                                    #     incl. Primary when missing/wrong; every ~5m self-heals
                                    #     hijacked Primary shortcuts + restores wiped icons;
@@ -804,7 +825,9 @@ tools/                             # reviewed utilities (block_qoder_domains.ps1
                                    #     only); -RunOnce/-IntervalSeconds/
                                    #     -InstallAutostart/-RemoveAutostart; menu row is the
                                    #     only entry point (launchers do NOT ensure it);
-                                   #     Pester: tests/watch_suite_taskbar.Tests.ps1 (17);
+                                   #     2026-11-28 TA-2 closure: per-window classification
+                                   #     rides Get-GhostSuiteWindowClassification (the inline
+                                   #     copy retired); Pester: tests/watch_suite_taskbar.Tests.ps1 (17);
                                    #   diagnose_suite_pressure.ps1 — READ-ONLY per-suite
                                    #     instance-pressure report (2026-11-17; AutoClaw2 [24] =
                                    #     gid 116, Cline [20] = gid 117, OpenCode [24] = gid 118;

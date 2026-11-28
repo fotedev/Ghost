@@ -10,11 +10,22 @@
 #     (YES (exe copy) / YES (lockfile) / YES (title) / never guessed):
 #     tools\diagnose_suite_pressure.ps1,
 #   - light-worker PID markers: src\windows\ghost_light_marker.ps1.
+#   - the per-WINDOW classifier (Get-GhostSuiteWindowClassification):
+#     watch_zcode_taskbar.ps1 + watch_suite_taskbar.ps1 Get-WindowInstance
+#     (root climb -> copy-exe-first -> marker BFS -> bare-launch Primary,
+#     plus the WMI-miss title fallback with its ambiguity guard) - TA-2
+#     remainder 2026-11-28; the AUMID/stamp/honest-limit store-read policy
+#     stays in the watchers.
 #
 # Consumers: tools\status_all_instances.ps1 (the unified cross-suite report,
-# Maintenance [6]). The six per-suite tools keep their own inline copies
-# until a dedicated dedup pass (TASK_BACKLOG follow-up) - they are
-# live-verified and this lib must not change their behavior.
+# Maintenance [6]); tools\status_zcode_instances.ps1 + the per-suite
+# diagnose_suite_pressure.ps1 tables (the 2026-11-28 TA-2 status-tool flip);
+# the Terminal Agents light launchers' -Status rows (2026-11-21). The two
+# taskbar-identity watchers consume the WINDOW classifier
+# (Get-GhostSuiteWindowClassification, also 2026-11-28 - their inline
+# Get-WindowInstance copies are retired); their AUMID tables, stamping and
+# store-read honest-limit policy stay watcher-side. The four reset
+# kill-target resolvers keep their own kill-safe exclusions by design.
 #
 # Testability: every function accepts injectable process snapshots
 # (-Procs / -Windows) so tests can drive the classifier with fake
@@ -519,4 +530,178 @@ function Get-GhostSuiteInstanceState {
 
 function Get-GhostSuiteNames {
     return @($script:GhostSuites.Keys | Sort-Object)
+}
+
+function Get-GhostSuiteWindowClassification {
+    <#
+    .SYNOPSIS
+      Per-WINDOW instance attribution for the taskbar-identity watchers
+      (TA-2 remainder, 2026-11-28): which clone does each main window belong
+      to. Ported VERBATIM from the two watchers' identical classifiers
+      (watch_zcode_taskbar.ps1 / watch_suite_taskbar.ps1 Get-WindowInstance):
+      climb the parent chain to the root main -> copy-exe identity FIRST on
+      the ROOT command line (deterministic even mid-splash) -> subtree-marker
+      BFS -> whole-tree-unmarked = Primary. Windows whose pid has no WMI data
+      fall back to the suite's TitleMap with the watchers' ambiguity guard
+      (>1 WMI-miss window sharing a title = ALL of them skip loudly; a title
+      outside the map never guesses).
+      Signal vocabulary: 'exe copy' | 'markers' | 'bare main' (Primary) |
+      'title' (WMI-miss fallback) | 'ambiguous title' | 'unclassifiable'
+      (never guessed; the autoclaw2 note carries the stock-exe honest limit).
+      The AUMID tables, stamping/kick mechanics and the suite watcher's
+      store-read honest-limit policy (a Primary verdict whose window store
+      already carries a clone AUMID) STAY in the watchers - this function is
+      read-only over the injected snapshots and never touches a window store.
+    .PARAMETER Procs
+      Injectable WMI-like snapshot (ProcessId/ParentProcessId/Name/CommandLine).
+      Default: live Win32_Process query with the suite's family filter.
+    .PARAMETER Windows
+      Injectable Get-Process-like snapshot; rows need Id (the window pid the
+      climb starts from), MainWindowHandle and MainWindowTitle.
+      Default: live Get-Process on the suite's process family, visible main
+      windows only.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('zcode', 'autoclaw2', 'cline', 'opencode')]
+        [string]$Suite,
+        [object[]]$Procs,
+        [object[]]$Windows
+    )
+    $sd = $script:GhostSuites[$Suite]
+
+    if (-not $PSBoundParameters.ContainsKey('Procs') -or $null -eq $Procs) {
+        $Procs = @(Get-CimInstance Win32_Process -Filter $sd.WmiFamily -ErrorAction SilentlyContinue -OperationTimeoutSec 5)
+    }
+    $Procs = @($Procs)
+    if (-not $PSBoundParameters.ContainsKey('Windows') -or $null -eq $Windows) {
+        $Windows = @(Get-Process -Name $sd.ProcFamily -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
+    }
+    $Windows = @($Windows)
+
+    # pid -> parent/cmdline/children (the watchers' map builder, inlined) and
+    # the byParent index for the lib's BFS marker walk, plus a pid->object
+    # index (Test-GhostSubtreeMarkers seeds from a WMI-shaped object).
+    $map = @{}
+    $byParent = @{}
+    $procsById = @{}
+    foreach ($p in $Procs) {
+        if ($null -eq $p.ProcessId) { continue }
+        $id = [int]$p.ProcessId
+        $map[$id] = @{ Parent = [int]$p.ParentProcessId; Cmdline = [string]$p.CommandLine; Children = @() }
+        $procsById[$id] = $p
+        $ppid = [int]$p.ParentProcessId
+        if (-not $byParent.ContainsKey($ppid)) { $byParent[$ppid] = @() }
+        $byParent[$ppid] += $p
+    }
+    foreach ($p in $Procs) {
+        if ($null -eq $p.ProcessId) { continue }
+        $par = [int]$p.ParentProcessId
+        if ($map.ContainsKey($par)) { $map[$par].Children = @($map[$par].Children) + [int]$p.ProcessId }
+    }
+
+    # WMI-miss windows fall back to the TitleMap; the ambiguity guard needs
+    # the WHOLE WMI-miss set (same title on >1 of them = all skip loudly).
+    $missWindows = @($Windows | Where-Object { -not $map.ContainsKey([int]$_.Id) })
+    $missTitleCounts = @{}
+    foreach ($w in $missWindows) {
+        $t = [string]$w.MainWindowTitle
+        if (-not $t) { continue }
+        if (-not $missTitleCounts.ContainsKey($t)) { $missTitleCounts[$t] = 0 }
+        $missTitleCounts[$t]++
+    }
+
+    $rows = @()
+    foreach ($w in $Windows) {
+        $wPid = [int]$w.Id
+        $row = [pscustomobject]@{
+            ProcessId        = $wPid
+            MainWindowHandle = [Int64]$w.MainWindowHandle
+            MainWindowTitle  = [string]$w.MainWindowTitle
+            Instance         = ''
+            Color            = ''
+            Signal           = 'unclassifiable'
+            Note             = ''
+        }
+        if ($map.ContainsKey($wPid)) {
+            # Climb to the root main (cycle-guarded).
+            $root = $wPid
+            $climbed = @{}
+            while ($map.ContainsKey($root)) {
+                if ($climbed.ContainsKey($root)) { break }
+                $climbed[$root] = $true
+                $par = [int]$map[$root].Parent
+                if (-not $map.ContainsKey($par)) { break }
+                $root = $par
+            }
+            $inst = $null
+            $signal = ''
+            # Copy-exe identity FIRST (2026-11-11): a root whose command line
+            # is the clone's per-color exe copy IS that clone - deterministic
+            # even mid-splash, before any child exists to carry markers.
+            if ($map.ContainsKey($root)) {
+                $rootCl = $map[$root].Cmdline
+                if ($rootCl) {
+                    foreach ($cand in $sd.Instances) {
+                        if ($cand.CopyExe -and ($rootCl -match ('(?i)' + [regex]::Escape($cand.CopyExe)))) {
+                            $inst = $cand; $signal = 'exe copy'; break
+                        }
+                    }
+                }
+            }
+            if (-not $inst) {
+                # Marker walk across the whole subtree (the lib's BFS; a
+                # clone main carries a bare exe command line, its children
+                # carry the clone-home/argv markers). First instance in the
+                # frozen suite order whose markers match anywhere wins.
+                foreach ($cand in $sd.Instances) {
+                    if (-not $cand.Markers -or $cand.Markers.Count -eq 0) { continue }
+                    if (Test-GhostSubtreeMarkers -Proc $procsById[$root] -ByParent $byParent -Markers $cand.Markers) {
+                        $inst = $cand; $signal = 'markers'; break
+                    }
+                }
+            }
+            if ($inst) {
+                $row.Instance = $inst.Key
+                $row.Color = $inst.Color
+                $row.Signal = $signal
+            } else {
+                # Whole tree unmarked: per the launcher's bare-launch rule,
+                # unmatched mains are the suite Primary.
+                $row.Instance = 'Primary'
+                $row.Signal = 'bare main'
+                if ($Suite -eq 'autoclaw2') {
+                    $row.Note = 'unclassified main(s) may be Primary or stock-exe clones (env-only markers)'
+                }
+            }
+        }
+        elseif ($row.MainWindowTitle -and $missTitleCounts.ContainsKey($row.MainWindowTitle)) {
+            # WMI miss: title-map fallback with the ambiguity guard.
+            $matchKey = $null
+            foreach ($entry in $sd.TitleMap.GetEnumerator()) {
+                if ($entry.Value -eq $row.MainWindowTitle) { $matchKey = $entry.Key; break }
+            }
+            if ($matchKey) {
+                if ($missTitleCounts[$row.MainWindowTitle] -gt 1) {
+                    $row.Signal = 'ambiguous title'
+                    $row.Note = ('{0} WMI-miss windows titled ''{1}'' - ambiguous (identity patch missing?), stamping skipped' -f $missTitleCounts[$row.MainWindowTitle], $row.MainWindowTitle)
+                } else {
+                    $inst = $sd.Instances | Where-Object { $_.Key -eq $matchKey } | Select-Object -First 1
+                    if ($inst) {
+                        $row.Instance = $inst.Key
+                        $row.Color = $inst.Color
+                        $row.Signal = 'title'
+                    }
+                }
+            }
+        }
+        if ($row.Signal -eq 'unclassifiable' -and -not $row.Note) {
+            $row.Note = 'pid missing from the process snapshot and no title-map match - unclassifiable (never guessed)'
+        }
+        $rows += $row
+    }
+    # No array-wrap on return (the Get-GhostSuiteMains convention): callers
+    # @()-wrap the call, so a single-row result does not nest.
+    return $rows
 }
