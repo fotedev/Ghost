@@ -73,7 +73,7 @@
   instances (see Guards). It is also invoked on every Primary config change
   by tools\watch_zcode_mcp_sync.ps1.
 
-  GHOST.bat ZCode submenu [17] (all areas, stopped instances) and [18]
+  GHOST.bat ZCode submenu [18] (all areas, stopped instances) and [19]
   (MCP-only, live); also invoked per-launch by
   src\windows\launch_zcode_second_instance.ps1 (step 2d, pre-launch).
 #>

@@ -2158,7 +2158,8 @@ Each IDE script is a **thin target manifest**: dot-source utils -> Assert-Admin 
   citation-loop myth, never an observed event — and reads mcp.servers at
   every app-server spawn, one per new session): `sync -McpOnly` is safe
   against RUNNING instances and `tools/watch_zcode_mcp_sync.ps1` (ZCode
-  [19]/[20], gids 68/69; [18] gid 67 = one-shot `-McpOnly`) keeps every
+  [20] = resident, gid 68; [19] = one-shot `-McpOnly`, gid 67; [21] =
+  one-shot `-ApplyLive`, gid 69) keeps every
   clone converged on every Primary change; a synced definition lands on
   each instance's next chat with no restart. `tools/zcode_mcp_merge.ps1`
   is the single (unit-tested) copy of the merge logic. Memory drift is solved

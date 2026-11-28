@@ -629,14 +629,14 @@ if ($tgMarkerText -like 'v2 unique-bot*') {
 #     MCP server definitions (per-clone on/off toggles stay local), the shared
 #     .agents skills junction, and the plugin cache. The clone is not running
 #     yet, so writes are safe. A failed sync warns and continues - it must
-#     never block the launch (fix later via GHOST.bat ZCode [17]).
+#     never block the launch (fix later via GHOST.bat ZCode [18]).
 $SyncScript = Join-Path $PSScriptRoot '..\..\tools\sync_zcode_assets.ps1'
 Write-Host ''
 Write-Host 'Step 2d) Sync clone assets from Primary - MCP definitions, skills junction, plugin cache'
 if (Test-Path -LiteralPath $SyncScript) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SyncScript -Target $Instance
     if ($LASTEXITCODE -ne 0) {
-        Write-Host 'Step 2d) sync reported FAILED items - launching anyway; re-run GHOST.bat ZCode [17] after closing the clones.' -ForegroundColor Yellow
+        Write-Host 'Step 2d) sync reported FAILED items - launching anyway; re-run GHOST.bat ZCode [18] after closing the clones.' -ForegroundColor Yellow
     }
 } else {
     Write-Host 'Step 2d) tools\sync_zcode_assets.ps1 not found - skipping (clone stays as last synced).' -ForegroundColor Yellow
