@@ -72,10 +72,15 @@ Describe 'Suite taskbar watcher - mechanics contract' {
         ($script:Raw -match [regex]::Escape('oleaut32.dll")] public static extern int PropVariantClear')) | Should -BeFalse
     }
 
-    It 'classifies by per-color exe copy FIRST, then argv markers, then the opencode title map' {
-        ($script:Raw -match 'Copy-exe identity FIRST') | Should -BeTrue
-        ($script:Raw -match [regex]::Escape("if (`$Suite -eq 'opencode') { `$markers = @(`"OpenCodeClonesHome\c`$i`") }")) | Should -BeTrue -Because 'argv markers exist ONLY for opencode (autoclaw2 passes env, not argv)'
+    It 'classifies via the shared suite-status lib window classifier (copy-exe FIRST lives there now)' {
+        ($script:Raw -match 'suite_status_lib\.ps1') | Should -BeTrue -Because 'TA-2 remainder: the inline Get-WindowInstance copy is retired'
+        ($script:Raw -match 'Get-GhostSuiteWindowClassification -Suite \$Suite') | Should -BeTrue
+        # The order rule itself moved to the lib (which carries its own pin);
+        # the watcher keeps the argv-marker table (autoclaw2 passes env, not argv).
+        ($script:Raw -match [regex]::Escape("if (`$Suite -eq 'opencode') { `$markers = @(`"OpenCodeClonesHome\c`$i`") }")) | Should -BeTrue
         ($script:Raw -match "'OpenCode Blue'") | Should -BeTrue
+        $libRaw = [System.IO.File]::ReadAllText((Resolve-Path (Join-Path $PSScriptRoot "..\tools\suite_status_lib.ps1")).Path)
+        ($libRaw -match 'Copy-exe identity FIRST') | Should -BeTrue
     }
 
     It 'covers the whole copy family via the suite WMI filter (never a bare exe name)' {

@@ -5,6 +5,21 @@ All notable changes to GHOST are documented here. Versions are Git tags
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- **TA-2 closure: the window classifier joins the shared lib (2026-11-28)** — the two
+  taskbar-identity watchers retired their near-verbatim `Get-WindowInstance` copies:
+  per-WINDOW instance attribution (root climb → copy-exe-first → subtree-marker BFS →
+  bare-launch Primary, plus the WMI-miss title fallback with its ambiguity guard) now
+  lives in `tools/suite_status_lib.ps1` as `Get-GhostSuiteWindowClassification`
+  (zcode/autoclaw2/cline/opencode; honest `'ambiguous title'`/`'unclassifiable'` rows
+  never guessed; the terminal agents have no window surface and are rejected by the
+  ValidateSet). The AUMID tables, stamping/kick mechanics and the suite watcher's
+  store-read honest-limit policy stay watcher-side (the reset kill-target resolvers
+  remain deliberately un-migrated for kill-safety). New `tests/watch_zcode_taskbar.Tests.ps1`
+  pins the ZCode watcher for the first time; the lib's functional matrix grew to 11
+  window-classifier cases; live stamp behavior = user-supervised acceptance.
 ## [1.8.0] - 2026-11-28
 
 ### Added

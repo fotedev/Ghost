@@ -68,6 +68,12 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
+# Per-window instance classification rides the shared suite-status lib
+# (TA-2 remainder 2026-11-28 - the inline Get-WindowInstance copy is
+# retired); the AUMID tables, stamping and the store-read honest-limit
+# policy stay here.
+. (Join-Path $PSScriptRoot 'suite_status_lib.ps1')
+
 # --- Suite maps (AUMIDs in sync with the installers + launchers) --------------
 $SuiteDefs = @{
     'autoclaw2' = @{
@@ -223,65 +229,8 @@ function Set-WindowIdentity {
 
 $SeenHwnds = @{}
 $WarnedUnclassifiable = @{}
-
-function Get-SuiteProcessMap {
-    # Whole copy family (stock exe + per-color copies).
-    $map = @{}
-    $procs = @(Get-CimInstance Win32_Process -Filter $Sd.WmiFamily -ErrorAction SilentlyContinue -OperationTimeoutSec 5)
-    foreach ($p in $procs) {
-        $map[[int]$p.ProcessId] = @{ Parent = [int]$p.ParentProcessId; Cmdline = [string]$p.CommandLine; Children = @() }
-    }
-    foreach ($p in $procs) {
-        $par = [int]$p.ParentProcessId
-        if ($map.ContainsKey($par)) { $map[$par].Children = @($map[$par].Children) + [int]$p.ProcessId }
-    }
-    return $map
-}
-
-function Get-WindowInstance {
-    param($ProcMap, [int]$ProcessId)
-    if (-not $ProcMap -or -not $ProcMap.ContainsKey($ProcessId)) { return 'unknown' }
-    $root = $ProcessId
-    $climbed = @{}
-    while ($ProcMap.ContainsKey($root)) {
-        if ($climbed.ContainsKey($root)) { break }
-        $climbed[$root] = $true
-        $par = [int]$ProcMap[$root].Parent
-        if (-not $ProcMap.ContainsKey($par)) { break }
-        $root = $par
-    }
-    # Copy-exe identity FIRST (deterministic even mid-splash).
-    if ($ProcMap.ContainsKey($root)) {
-        $rootCl = $ProcMap[$root].Cmdline
-        if ($rootCl) {
-            foreach ($inst in $Instances) {
-                if ($inst.ExeName -and ($rootCl -match ('(?i)' + [regex]::Escape($inst.ExeName)))) { return $inst }
-            }
-        }
-    }
-    # Marker walk across the whole subtree (opencode: --opencode-clone-home).
-    $seen = @{}
-    $queue = New-Object System.Collections.Queue
-    $queue.Enqueue($root)
-    while ($queue.Count -gt 0) {
-        $cur = [int]$queue.Dequeue()
-        if ($seen.ContainsKey($cur)) { continue }
-        $seen[$cur] = $true
-        $node = $ProcMap[$cur]
-        if (-not $node) { continue }
-        $cl = $node.Cmdline
-        if ($cl) {
-            foreach ($inst in $Instances) {
-                foreach ($marker in $inst.Markers) {
-                    if ($marker -and ($cl -like ("*{0}*" -f $marker))) { return $inst }
-                }
-            }
-        }
-        foreach ($child in $node.Children) { $queue.Enqueue($child) }
-    }
-    # Whole tree unmarked: bare-launch rule = the suite Primary.
-    return $Instances[0]
-}
+$instByName = @{}
+foreach ($i in $Instances) { $instByName[$i.Name] = $i }
 
 function Invoke-IdentityPass {
     $wins = @(Get-Process -Name $Sd.ProcFamily -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
@@ -289,64 +238,65 @@ function Invoke-IdentityPass {
         if ($SeenHwnds.Count -gt 0) { $SeenHwnds.Clear() }
         return
     }
-    $procMap = Get-SuiteProcessMap
+    # Whole copy family (stock exe + per-color copies).
+    $procSnapshot = @(Get-CimInstance Win32_Process -Filter $Sd.WmiFamily -ErrorAction SilentlyContinue -OperationTimeoutSec 5)
+    $rows = Get-GhostSuiteWindowClassification -Suite $Suite -Procs $procSnapshot -Windows $wins
+    $winsById = @{}
+    foreach ($w in $wins) { $winsById[[int]$w.Id] = $w }
     $classified = @()
-    $unknownWins = @()
-    foreach ($w in $wins) {
-        $inst = Get-WindowInstance -ProcMap $procMap -ProcessId $w.Id
-        if ($inst -eq 'unknown') { $unknownWins += $w; continue }
-        # Marker/title said Primary but this is really an unclassifiable clone?
-        # A Primary with an EMPTY store is normal (apps self-stamp base) - the
-        # stamp below only fires when the store is wrong. AutoClaw2 clones on
-        # the stock exe classify as Primary (no markers, shared title) - the
-        # honesty rule: if the store reads a CLONE AUMID, the Primary verdict
-        # is wrong; log and skip (never re-stamp a probable clone to base).
-        if ($inst.Name -eq 'Primary') {
-            $cur = [SuiteWindowAumid]::Read($w.MainWindowHandle)
-            $cloneAumids = @($Instances | Where-Object { $_.Name -ne 'Primary' } | ForEach-Object { $_.Aumid })
-            if ($cloneAumids -contains $cur) {
-                if (-not $WarnedUnclassifiable.ContainsKey([Int64]$w.MainWindowHandle)) {
-                    $WarnedUnclassifiable[[Int64]$w.MainWindowHandle] = $true
-                    Write-WatchLog ("pid {0} hwnd 0x{1:X} carries clone identity '{2}' but classifies as Primary (stock-exe AutoClaw2 clone: no argv markers, shared title) - left alone (run gid {3} copies for watcher coverage)" -f $w.Id, [Int64]$w.MainWindowHandle, $cur, $(if ($Suite -eq 'autoclaw2') { 105 } else { 107 })) 'WARN'
-                }
-                continue
-            }
-        }
-        $firstSeen = -not $SeenHwnds.ContainsKey([Int64]$w.MainWindowHandle)
-        $SeenHwnds[[Int64]$w.MainWindowHandle] = $true
-        # Title-map race guard (opencode): markers said Primary but the window
-        # carries a clone title - the title wins.
-        if ($inst.Name -eq 'Primary' -and $Sd.TitleMap.Count -gt 0) {
-            foreach ($title in $Sd.TitleMap.Keys) {
-                if ($w.MainWindowTitle -eq $title) {
-                    $cand = $Instances | Where-Object { $_.Name -eq ($Sd.TitleMap[$title] -replace '^c', 'c') } | Select-Object -First 1
-                    if ($cand) {
-                        Write-WatchLog ("{0}: pid {1} markers said Primary but title is '{2}' - trusting title" -f $cand.Name, $w.Id, $title) 'WARN'
-                        $inst = $cand
+    foreach ($row in @($rows)) {
+        $w = $winsById[$row.ProcessId]
+        if (-not $w) { continue }
+        if ($row.Signal -in @('exe copy', 'markers', 'bare main', 'title')) {
+            $inst = $instByName[$row.Instance]
+            if (-not $inst) { continue }
+            # Marker/title said Primary but this is really an unclassifiable clone?
+            # A Primary with an EMPTY store is normal (apps self-stamp base) - the
+            # stamp below only fires when the store is wrong. AutoClaw2 clones on
+            # the stock exe classify as Primary (no markers, shared title) - the
+            # honesty rule: if the store reads a CLONE AUMID, the Primary verdict
+            # is wrong; log and skip (never re-stamp a probable clone to base).
+            if ($row.Instance -eq 'Primary') {
+                $cur = [SuiteWindowAumid]::Read($w.MainWindowHandle)
+                $cloneAumids = @($Instances | Where-Object { $_.Name -ne 'Primary' } | ForEach-Object { $_.Aumid })
+                if ($cloneAumids -contains $cur) {
+                    if (-not $WarnedUnclassifiable.ContainsKey([Int64]$w.MainWindowHandle)) {
+                        $WarnedUnclassifiable[[Int64]$w.MainWindowHandle] = $true
+                        Write-WatchLog ("pid {0} hwnd 0x{1:X} carries clone identity '{2}' but classifies as Primary (stock-exe AutoClaw2 clone: no argv markers, shared title) - left alone (run gid {3} copies for watcher coverage)" -f $w.Id, [Int64]$w.MainWindowHandle, $cur, $(if ($Suite -eq 'autoclaw2') { 105 } else { 107 })) 'WARN'
                     }
-                    break
+                    continue
                 }
             }
+            $firstSeen = -not $SeenHwnds.ContainsKey([Int64]$w.MainWindowHandle)
+            $SeenHwnds[[Int64]$w.MainWindowHandle] = $true
+            # Title-map race guard (opencode): markers said Primary but the window
+            # carries a clone title - the title wins.
+            if ($row.Instance -eq 'Primary' -and $Sd.TitleMap.Count -gt 0) {
+                foreach ($title in $Sd.TitleMap.Keys) {
+                    if ($w.MainWindowTitle -eq $title) {
+                        $cand = $Instances | Where-Object { $_.Name -eq ($Sd.TitleMap[$title] -replace '^c', 'c') } | Select-Object -First 1
+                        if ($cand) {
+                            Write-WatchLog ("{0}: pid {1} markers said Primary but title is '{2}' - trusting title" -f $cand.Name, $w.Id, $title) 'WARN'
+                            $inst = $cand
+                        }
+                        break
+                    }
+                }
+            }
+            $classified += ,@($w, $inst, $firstSeen)
         }
-        $classified += ,@($w, $inst, $firstSeen)
+        elseif ($row.Signal -eq 'ambiguous title') {
+            # Warned once per title after the loop (the original wording).
+        }
+        # other WMI-miss titles with no map entry: honestly unknown - left alone
     }
     foreach ($pair in $classified) {
         Set-WindowIdentity -Win $pair[0] -Inst $pair[1] -FirstSeen:$pair[2]
     }
-    # WMI unavailable for these pids: title-map fallback (opencode only;
-    # ambiguous -> skip loudly, never guessed).
-    foreach ($entry in $Sd.TitleMap.GetEnumerator()) {
-        $inst = $Instances | Where-Object { $_.Name -eq $entry.Value } | Select-Object -First 1
-        if (-not $inst) { continue }
-        $hits = @($unknownWins | Where-Object { $_.MainWindowTitle -eq $entry.Key })
-        if ($hits.Count -eq 0) { continue }
-        if ($hits.Count -gt 1) {
-            Write-WatchLog ("{0}: {1} windows titled '{2}' - ambiguous (identity patch missing?), stamping skipped" -f $inst.Name, $hits.Count, $entry.Key) 'WARN'
-            continue
-        }
-        $firstSeen = -not $SeenHwnds.ContainsKey([Int64]$hits[0].MainWindowHandle)
-        $SeenHwnds[[Int64]$hits[0].MainWindowHandle] = $true
-        Set-WindowIdentity -Win $hits[0] -Inst $inst -FirstSeen:$firstSeen
+    # Ambiguous WMI-miss titles: >1 window sharing one TitleMap title - skip
+    # loudly (the original per-instance wording).
+    foreach ($g in (@($rows) | Where-Object { $_.Signal -eq 'ambiguous title' } | Group-Object -Property MainWindowTitle)) {
+        Write-WatchLog ("{0}: {1} windows titled '{2}' - ambiguous (identity patch missing?), stamping skipped" -f $g.Name, $g.Count, $g.Name) 'WARN'
     }
     # Prune seen-hwnd bookkeeping to live windows (hwnd value reuse).
     $liveHwnds = @{}

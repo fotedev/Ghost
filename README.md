@@ -1,4 +1,4 @@
-# GHOST — Guided Hardware & OS Scrubbing Toolkit
+﻿# GHOST — Guided Hardware & OS Scrubbing Toolkit
 
 [![CI](https://github.com/fotedev/ghost/actions/workflows/ci.yml/badge.svg)](https://github.com/fotedev/ghost/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -54,7 +54,7 @@ touches, and emits an audit log plus a self-contained restore script.
 | Codex light worker (terminal TUI/CLI, per-instance `CODEX_HOME` state home) | `launch_codex_light.ps1 -Instance c1\|...\|c5` (`-Prompt` one-shot via `codex exec`, stdin closed / `-Yolo` / `-Login` / `-Status`) — Terminal Agents [6]/[7] | — | — |
 | Codex identity reset (fresh `installation_id` on next run; config.toml + AGENTS.md + chats + memories kept) | `reset_codex.ps1` (`-Instance c1\|...\|c5` / `-CodexDir <dir>`, `-DryRun`) — Terminal Agents [8] | — | — |
 | All-suites instance status (who is running, every suite + headless workers) | `status_all_instances.ps1` (`-Suites zcode,autoclaw2,cline,opencode,claudecode,codex`) — Maintenance [6] | — | — |
-| Suite status classifier lib (shared copy-exe/marker/lock/title rules behind the status tools) | `suite_status_lib.ps1` (`Get-GhostSuiteInstanceState -Suite <s>`; injectable snapshots for tests) | — | — |
+| Suite status classifier lib (shared copy-exe/marker/lock/title rules behind the status tools + the taskbar watchers’ per-window attribution) | `suite_status_lib.ps1` (`Get-GhostSuiteInstanceState -Suite <s>`; `Get-GhostSuiteWindowClassification -Suite <s>` for the window→instance classifier; injectable snapshots for tests) | — | — |
 | Reset AutoClaw2 (Primary + clones, chats/work kept) | `reset_autoclaw2.ps1` (`-Target Primary\|c1\|...\|c5\|All`, `-KeepLogin`, `-DryRun`) | — | — |
 | Reset Cline (Primary + clones, chats/tasks kept) | `reset_cline.ps1` (`-Target Primary\|c1\|...\|c5\|All`, `-KeepLogin`, `-DryRun`) | — | — |
 | Reset OpenCode desktop (Primary + clones, chats/repos kept) | `reset_opencode.ps1` (`-Target Primary\|c1\|...\|c5\|All`, `-KeepLogin`, `-DryRun`) | — | — |

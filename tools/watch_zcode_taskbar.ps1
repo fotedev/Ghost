@@ -74,6 +74,11 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
+# Per-window instance classification rides the shared suite-status lib
+# (TA-2 remainder 2026-11-28 - the inline Get-WindowInstance copy is
+# retired); the AUMID tables, stamping and title-race policy stay here.
+. (Join-Path $PSScriptRoot 'suite_status_lib.ps1')
+
 # Instance map: expected AppUserModel.ID + the process-tree markers that
 # identify each clone (clone children embed the roaming/user-data or home dir
 # name in their command lines). Primary has none: an unmarked ZCode tree IS
@@ -197,77 +202,8 @@ function Set-WindowIdentity {
 # the launcher pinned before this watcher started; -RunOnce heals live
 # windows the same way).
 $SeenHwnds = @{}
-
-# One WMI snapshot per pass, keyed by pid, with parent->children links so the
-# subtree walks below never re-query.
-function Get-ZcodeProcessMap {
-    # WMI filter covers the WHOLE copy family (ZCode.exe + ZCode-<Color>.exe
-    # clone copies) - a bare Name='ZCode.exe' silently drops clones running
-    # from their per-color exe copies (2026-11-11 Task Manager identity).
-    $map = @{}
-    $procs = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'ZCode%'" -ErrorAction SilentlyContinue -OperationTimeoutSec 5)
-    foreach ($p in $procs) {
-        $map[[int]$p.ProcessId] = @{ Parent = [int]$p.ParentProcessId; Cmdline = [string]$p.CommandLine; Children = @() }
-    }
-    foreach ($p in $procs) {
-        $par = [int]$p.ParentProcessId
-        if ($map.ContainsKey($par)) { $map[$par].Children = @($map[$par].Children) + [int]$p.ProcessId }
-    }
-    return $map
-}
-
-# Classify a window's instance by walking its process tree to the root ZCode
-# main and matching clone markers across the whole subtree's command lines
-# (a clone main carries a bare exe command line; its children carry
-# --user-data-dir=...\ZCode-Fourth\... etc). A just-spawned clone main can
-# beat WMI (children not enumerated yet) and classify as Primary for one
-# pass; the v6-title guard in Invoke-IdentityPass and the next pass's
-# re-stamp both self-heal that within one interval.
-function Get-WindowInstance {
-    param($ProcMap, [int]$ProcessId)
-    if (-not $ProcMap -or -not $ProcMap.ContainsKey($ProcessId)) { return $null }
-    $root = $ProcessId
-    $climbed = @{}
-    while ($ProcMap.ContainsKey($root)) {
-        if ($climbed.ContainsKey($root)) { break }
-        $climbed[$root] = $true
-        $par = [int]$ProcMap[$root].Parent
-        if (-not $ProcMap.ContainsKey($par)) { break }
-        $root = $par
-    }
-    $seen = @{}
-    $queue = New-Object System.Collections.Queue
-    $queue.Enqueue($root)
-    # Copy-exe identity FIRST (2026-11-11): a root whose command line is the
-    # clone's per-color exe copy IS that clone - deterministic even mid-splash,
-    # before any child exists to carry the marker strings.
-    if ($ProcMap.ContainsKey($root)) {
-        $rootCl = $ProcMap[$root].Cmdline
-        if ($rootCl) {
-            foreach ($inst in $Instances) {
-                if ($inst.ExeName -and ($rootCl -match ('(?i)' + [regex]::Escape($inst.ExeName)))) { return $inst }
-            }
-        }
-    }
-    while ($queue.Count -gt 0) {
-        $cur = [int]$queue.Dequeue()
-        if ($seen.ContainsKey($cur)) { continue }
-        $seen[$cur] = $true
-        $node = $ProcMap[$cur]
-        if (-not $node) { continue }
-        $cl = $node.Cmdline
-        if ($cl) {
-            foreach ($inst in $Instances) {
-                foreach ($marker in $inst.Markers) {
-                    if ($cl -like ("*{0}*" -f $marker)) { return $inst }
-                }
-            }
-        }
-        foreach ($child in $node.Children) { $queue.Enqueue($child) }
-    }
-    # Whole tree unmarked: per the launcher's rule, unmatched mains are Primary.
-    return $Instances[0]
-}
+$instByName = @{}
+foreach ($i in $Instances) { $instByName[$i.Name] = $i }
 
 function Invoke-IdentityPass {
     $wins = @(Get-Process -Name 'ZCode*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
@@ -277,55 +213,58 @@ function Invoke-IdentityPass {
         if ($SeenHwnds.Count -gt 0) { $SeenHwnds.Clear() }
         return
     }
-    $procMap = Get-ZcodeProcessMap
+    # WMI filter covers the WHOLE copy family (ZCode.exe + ZCode-<Color>.exe
+    # clone copies) - a bare Name='ZCode.exe' silently drops clones running
+    # from their per-color exe copies (2026-11-11 Task Manager identity).
+    $procSnapshot = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'ZCode%'" -ErrorAction SilentlyContinue -OperationTimeoutSec 5)
+    $rows = Get-GhostSuiteWindowClassification -Suite zcode -Procs $procSnapshot -Windows $wins
+    $winsById = @{}
+    foreach ($w in $wins) { $winsById[[int]$w.Id] = $w }
     $classified = @()
-    $unknownWins = @()
-    foreach ($w in $wins) {
-        $inst = Get-WindowInstance -ProcMap $procMap -ProcessId $w.Id
-        if ($inst) {
-            $firstSeen = -not $SeenHwnds.ContainsKey([Int64]$w.MainWindowHandle)
-            $SeenHwnds[[Int64]$w.MainWindowHandle] = $true
+    foreach ($row in @($rows)) {
+        $w = $winsById[$row.ProcessId]
+        if (-not $w) { continue }
+        if ($row.Signal -in @('exe copy', 'markers', 'bare main', 'title')) {
+            $inst = $instByName[$row.Instance]
+            if (-not $inst) { continue }
             # WMI race guard: a just-spawned clone tree can classify as Primary
             # before its children exist, but a window already carrying a clone's
             # v6 title can never be Primary - the title wins there.
-            if ($inst.Name -eq 'Primary') {
+            if ($row.Instance -eq 'Primary') {
                 foreach ($cand in $Instances) {
-                    if ($cand.Name -ne 'Primary' -and $cand.Title -eq $w.MainWindowTitle) {
-                        Write-WatchLog ("{0}: pid {1} markers said Primary but title is '{2}' - trusting title" -f $cand.Title, $w.Id, $w.MainWindowTitle) 'WARN'
+                    if ($cand.Name -ne 'Primary' -and $cand.Title -eq $row.MainWindowTitle) {
+                        Write-WatchLog ("{0}: pid {1} markers said Primary but title is '{2}' - trusting title" -f $cand.Title, $w.Id, $row.MainWindowTitle) 'WARN'
                         $inst = $cand
                         break
                     }
                 }
             }
+            $firstSeen = -not $SeenHwnds.ContainsKey([Int64]$w.MainWindowHandle)
+            $SeenHwnds[[Int64]$w.MainWindowHandle] = $true
             $classified += ,@($w, $inst, $firstSeen)
-        } else {
-            $unknownWins += $w
         }
+        elseif ($row.Signal -eq 'unclassifiable' -and $row.MainWindowTitle -eq 'ZCode') {
+            # Warned once per group after the loop (lone vs group wording).
+        }
+        # other unclassifiable titles: honestly unknown - left alone silently
     }
     foreach ($pair in $classified) {
         Set-WindowIdentity -Win $pair[0] -Inst $pair[1] -FirstSeen:$pair[2]
     }
-    # WMI unavailable for these pids: v6-title fallback (ambiguous -> skip
-    # loudly, never guessed).
-    foreach ($inst in $Instances) {
-        $hits = @($unknownWins | Where-Object { $_.MainWindowTitle -eq $inst.Title })
-        if ($hits.Count -eq 0) { continue }
-        if ($hits.Count -gt 1) {
-            Write-WatchLog ("{0}: {1} windows titled '{2}' - ambiguous (app.asar patch missing?), stamping skipped" -f $inst.Title, $hits.Count, $inst.Title) 'WARN'
-            continue
-        }
-        # A window is only here because its pid has no WMI data. ONE window
-        # titled bare "ZCode" is exactly as ambiguous as two: it can be a
-        # splash-phase clone (the documented 2026-09-24 bug class), so the
-        # Primary row never guesses - skip loudly. Clone v6 titles are unique
-        # and keep stamping.
-        if ($inst.Name -eq 'Primary') {
-            Write-WatchLog ("{0}: lone window titled '{1}' with no WMI data for pid {2} - ambiguous (could be a splash-phase clone), stamping skipped" -f $inst.Title, $inst.Title, $hits[0].Id) 'WARN'
-            continue
-        }
-        $firstSeen = -not $SeenHwnds.ContainsKey([Int64]$hits[0].MainWindowHandle)
-        $SeenHwnds[[Int64]$hits[0].MainWindowHandle] = $true
-        Set-WindowIdentity -Win $hits[0] -Inst $inst -FirstSeen:$firstSeen
+    # Ambiguous WMI-miss titles: >1 window sharing one clone title - skip
+    # loudly (the original per-instance wording).
+    foreach ($g in (@($rows) | Where-Object { $_.Signal -eq 'ambiguous title' } | Group-Object -Property MainWindowTitle)) {
+        Write-WatchLog ("{0}: {1} windows titled '{2}' - ambiguous (app.asar patch missing?), stamping skipped" -f $g.Name, $g.Count, $g.Name) 'WARN'
+    }
+    # Bare-"ZCode" WMI-miss windows: one = a possible splash-phase clone
+    # (documented 2026-09-24 bug class), more = the generic ambiguity - the
+    # Primary row never guesses either way.
+    $bareZcode = @(@($rows) | Where-Object { $_.Signal -eq 'unclassifiable' -and $_.MainWindowTitle -eq 'ZCode' })
+    if ($bareZcode.Count -eq 1) {
+        Write-WatchLog ("{0}: lone window titled '{1}' with no WMI data for pid {2} - ambiguous (could be a splash-phase clone), stamping skipped" -f 'ZCode', 'ZCode', $bareZcode[0].ProcessId) 'WARN'
+    }
+    elseif ($bareZcode.Count -gt 1) {
+        Write-WatchLog ("{0}: {1} windows titled '{2}' - ambiguous (app.asar patch missing?), stamping skipped" -f 'ZCode', $bareZcode.Count, 'ZCode') 'WARN'
     }
     # Prune seen-hwnd bookkeeping to windows that are still alive: Windows
     # reuses hwnd values, and a stale "seen" entry would skip the one-time
