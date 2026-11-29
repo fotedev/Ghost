@@ -1035,7 +1035,7 @@ function Stop-MiniMaxOpenCodeProcessesAggressive {
     for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
         foreach ($processName in $processesToKill) {
             if (Get-Process -Name $processName -ErrorAction SilentlyContinue) {
-                $null = & taskkill /F /T /IM "$processName.exe" 2>&1
+                Invoke-TaskKill -TaskKillArgs @("/F", "/T", "/IM", "$processName.exe") -Label $processName | Out-Null
             }
         }
 

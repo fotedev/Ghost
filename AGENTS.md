@@ -68,6 +68,21 @@ src/windows/                        # current .ps1 resetters (unversioned names)
                                #     config.toml/AGENTS.md/.codex-global-state.json/history.jsonl/
                                #     session_index.jsonl/sessions/memories_*/thread_history_* PRESERVED;
                                #     a rerun after a real reset hits the fresh-home guard loudly)
+                               #   2026-11-29 KILL-LOOP EAP GUARD (live incident): PS 5.1 turns
+                               #     taskkill's stderr lines redirected via 2>&1 into TERMINATING
+                               #     NativeCommandErrors under $ErrorActionPreference='Stop' - one
+                               #     benign "could not be terminated" race line aborted
+                               #     reset_zcode.ps1 -Target Primary at the very first tree-kill
+                               #     (before any mutation/audit/restore existed). New shared
+                               #     Invoke-TaskKill wrapper in identity_utils.ps1 (EAP relaxed for
+                               #     the single native call, stderr records captured as data +
+                               #     logged DarkGray with the REASON line, EAP restored in finally,
+                               #     records returned; the callers' clean-check loops stay the kill
+                               #     authority); ALL 9 bare '& taskkill ... 2>&1' sites across the 6
+                               #     Windows resetters migrated (qoder's inline try/catch of the
+                               #     same race retired onto the wrapper); tests/identity_utils.
+                               #     Tests.ps1 gained the 3-case functional block + a static
+                               #     tripwire banning any bare native taskkill call outside the lib
 src/linux/                     # .sh scripts (id_reset_common.sh + per-IDE resetters);
                                #   2026-11-17 DEEPENING WAVE toward the Windows store maps:
                                #   reset_zcode v0.2 (+~/.zcode/v2 telemetry-state deviceMid,

@@ -1052,7 +1052,7 @@ function Stop-ZcodeQoderProcessesAggressive {
     for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
         foreach ($processName in $processesToKill) {
             if (Get-Process -Name $processName -ErrorAction SilentlyContinue) {
-                $null = & taskkill /F /T /IM "$processName.exe" 2>&1
+                Invoke-TaskKill -TaskKillArgs @("/F", "/T", "/IM", "$processName.exe") -Label $processName | Out-Null
             }
         }
 
@@ -1426,7 +1426,7 @@ function Stop-ZcodeTargetTree {
         $map = Get-ZcodeTargetMains
         $targets = @($map[$Label])
         foreach ($targetPid in $targets) {
-            $null = & taskkill /F /T /PID $targetPid 2>&1
+            Invoke-TaskKill -TaskKillArgs @("/F", "/T", "/PID", "$targetPid") -Label "PID $targetPid" | Out-Null
         }
         Start-Sleep -Milliseconds $DelayMs
         $map = Get-ZcodeTargetMains
@@ -1485,7 +1485,7 @@ function Stop-QoderProcessesOnly {
         foreach ($imageName in $qoderImageNames) {
             $matches = @($allProcs | Where-Object { $_.Name -ieq ($imageName + ".exe") })
             foreach ($m in $matches) {
-                $null = & taskkill /F /T /PID ([int]$m.ProcessId) 2>&1
+                Invoke-TaskKill -TaskKillArgs @("/F", "/T", "/PID", "$([int]$m.ProcessId)") -Label "Qoder PID $($m.ProcessId)" | Out-Null
             }
         }
         foreach ($helperName in $sharedHelperNames) {
@@ -1508,7 +1508,7 @@ function Stop-QoderProcessesOnly {
                     $currentPid = $parentPid
                 }
                 if ($isCloneHelper) { continue }
-                $null = & taskkill /F /T /PID $helperPid 2>&1
+                Invoke-TaskKill -TaskKillArgs @("/F", "/T", "/PID", "$helperPid") -Label "helper PID $helperPid" | Out-Null
             }
         }
 
