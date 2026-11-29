@@ -223,3 +223,48 @@ Describe "New-RestoreScript" {
         (Get-Content -LiteralPath $restorePath -Raw) | Should -Match "Restore-Entry"
     }
 }
+
+Describe "Invoke-TaskKill" {
+    # Stub .cmd files (cmd.exe handles its own stderr redirection) exercise the
+    # wrapper without killing a real process. The regression these pin: under
+    # $ErrorActionPreference='Stop', a native command's stderr lines captured
+    # with 2>&1 become terminating NativeCommandErrors -- the 2026-11-29 live
+    # incident that aborted reset_zcode.ps1 mid-kill on taskkill's benign
+    # "could not be terminated" race line.
+    It "does not throw on stderr output under ErrorActionPreference=Stop and restores EAP" {
+        $stub = Join-Path $TestDrive "tk_err.cmd"
+        Set-Content -LiteralPath $stub -Value "@echo off`r`necho REASON-TEXT >&2`r`nexit 3`r`n" -Encoding Ascii
+        $ErrorActionPreference = "Stop"
+        # Direct assignment (not @( )): the wrapper returns a pre-wrapped array
+        # via `return ,$records`, the repo's array-unwrap guard.
+        $records = Invoke-TaskKill -FilePath $stub -TaskKillArgs @("/F") -Label "stub"
+        $ErrorActionPreference | Should -Be "Stop"  # restored by the wrapper
+        $records.Count | Should -Be 1
+        ($records[0].ToString()) | Should -Match "REASON-TEXT"
+    }
+
+    It "returns an empty record list when the command exits cleanly" {
+        $stub = Join-Path $TestDrive "tk_ok.cmd"
+        Set-Content -LiteralPath $stub -Value "@echo off`r`necho ok`r`nexit 0`r`n" -Encoding Ascii
+        $records = Invoke-TaskKill -FilePath $stub -TaskKillArgs @("/F")
+        @($records).Count | Should -Be 0
+    }
+
+    It "passes the splatted arguments to the native command verbatim" {
+        $stub = Join-Path $TestDrive "tk_args.cmd"
+        Set-Content -LiteralPath $stub -Value "@echo off`r`necho ARGS:%* >&2`r`nexit 1`r`n" -Encoding Ascii
+        $records = Invoke-TaskKill -FilePath $stub -TaskKillArgs @("/F", "/T", "/PID", "4242")
+        (($records | ForEach-Object { $_.ToString() }) -join "`n") | Should -Match "/F /T /PID 4242"
+    }
+
+    It "keeps every resetter free of bare native taskkill calls (the EAP-Stop abort class)" {
+        # No src/windows/*.ps1 may call taskkill natively anymore: under
+        # EAP=Stop each redirected stderr line terminates the run. The only
+        # sanctioned call site is the EAP-guarded wrapper in identity_utils.ps1.
+        $dir = Join-Path $PSScriptRoot "..\src\windows"
+        $violations = @(Get-ChildItem -Path $dir -Filter "*.ps1" |
+            Where-Object { $_.Name -ne "identity_utils.ps1" } |
+            Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match "&\s*taskkill" })
+        ($violations | ForEach-Object { $_.Name }) | Should -Be @()
+    }
+}

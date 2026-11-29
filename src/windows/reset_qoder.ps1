@@ -579,17 +579,11 @@ function Stop-QoderProcessesAggressive {
     for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
         foreach ($processName in $processesToKill) {
             if (Get-Process -Name $processName -ErrorAction SilentlyContinue) {
-                # try/catch: under EAP=Stop a native stderr line (the race where
-                # the process exits between the check and taskkill) becomes a
-                # terminating NativeCommandError that would abort the whole run
-                # before audit/restore exist.
-                try {
-                    $null = & taskkill /F /T /IM "$processName.exe" 2>&1
-                } catch {
-                    # The losing race (process exited between check and kill):
-                    # harmless - the clean-check loop below re-verifies.
-                    Write-Host "    taskkill race on ${processName}: $($_.Exception.Message)" -ForegroundColor DarkGray
-                }
+                # The losing race (process exited between check and kill) is
+                # harmless -- the clean-check loop below re-verifies. The shared
+                # wrapper turns taskkill's stderr into data instead of the
+                # terminating NativeCommandError this site used to catch.
+                Invoke-TaskKill -TaskKillArgs @("/F", "/T", "/IM", "$processName.exe") -Label $processName | Out-Null
             }
         }
 

@@ -712,3 +712,46 @@ function Get-NewHostname {
         if ($rng) { $rng.Dispose() }
     }
 }
+
+function Invoke-TaskKill {
+    # PS 5.1 + $ErrorActionPreference='Stop': a native command's stderr lines,
+    # redirected with 2>&1, become TERMINATING NativeCommandErrors. taskkill
+    # writes EVERY failure there -- including the benign race where the target
+    # exits between the kill loop's enumeration and the kill itself -- so an
+    # unguarded call aborts the whole reset mid-kill with no [FAILED], no audit
+    # flush and no restore script (2026-11-29 live incident: one such line
+    # killed reset_zcode.ps1 at the very first Primary tree-kill, before a
+    # single mutation step ran). This wrapper relaxes EAP for the single
+    # native call, captures the stderr records as data, logs each one DarkGray
+    # (the REASON line is the operator's only diagnosis), restores EAP in
+    # finally, and returns the records. The callers' clean-check loops stay
+    # the kill authority: they re-verify liveness and decide success/failure --
+    # taskkill output is diagnostics only. -FilePath stays injectable so tests
+    # can run a stderr stub instead of the real taskkill.exe.
+    param(
+        [Parameter(Mandatory = $true)][string[]]$TaskKillArgs,
+        [string]$FilePath = "taskkill",
+        [string]$Label = ""
+    )
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $out = @(& $FilePath @TaskKillArgs 2>&1)
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+
+    $records = @($out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+    foreach ($record in $records) {
+        $text = $record.ToString().Trim()
+        if ([string]::IsNullOrWhiteSpace($Label)) {
+            Write-Host "    taskkill: $text" -ForegroundColor DarkGray
+        }
+        else {
+            Write-Host "    taskkill ($Label): $text" -ForegroundColor DarkGray
+        }
+    }
+    return ,$records
+}

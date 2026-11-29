@@ -20,6 +20,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   remain deliberately un-migrated for kill-safety). New `tests/watch_zcode_taskbar.Tests.ps1`
   pins the ZCode watcher for the first time; the lib's functional matrix grew to 11
   window-classifier cases; live stamp behavior = user-supervised acceptance.
+
+### Fixed
+- **PS 5.1 kill-loop abort: taskkill stderr under EAP=Stop (2026-11-29 live incident)** —
+  `reset_zcode.ps1 -Target Primary` died at the very first tree-kill: taskkill reported one
+  child PID "could not be terminated" on stderr (the benign exited-between-enumeration-and-kill
+  race) and the `2>&1` redirect turned that line into a terminating `NativeCommandError`,
+  bypassing the kill loop's own retry/verify design, the `[FAILED]` abort and the audit/restore
+  flush (no on-disk mutation happened - the kill phase precedes every STRICT per-step backup).
+  The new shared `Invoke-TaskKill` wrapper (`src/windows/identity_utils.ps1`) relaxes EAP for
+  the single native call, captures stderr records as data (logged DarkGray with the REASON
+  line), restores EAP and returns the records; the callers' clean-check loops stay the kill
+  authority. All 9 bare `& taskkill ... 2>&1` sites across the 6 Windows resetters migrated
+  (reset_qoder's inline try/catch of the same race retired onto the wrapper);
+  `tests/identity_utils.Tests.ps1` pins the wrapper (3 functional stub cases under
+  EAP=Stop) + a static tripwire banning any bare native taskkill call outside the lib.
 ## [1.8.0] - 2026-11-28
 
 ### Added
