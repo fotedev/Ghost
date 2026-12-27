@@ -322,7 +322,7 @@ session.removed / session.persisted / streamRecovery.updated.
   **[28]**, gid 71) runs the one-time `zcode login zai` for the chosen clone
   home and verifies `defaultModelSelection` landed (exit 0).
 - **T3 Code installed**: v0.1.4 via `winget install T3Tools.T3Code`
-  (`C:\Users\FOTE\AppData\Local\Programs\T3Code\T3 Code (Beta).exe`), first
+  (`<user>\AppData\Local\Programs\T3Code\T3 Code (Beta).exe`), first
   run completed (`~/.t3/` created). The five provider instances were
   pre-seeded into `~/.t3/userdata/settings.json` (`providerInstances`:
   `zcode-second`..`zcode-sixth`, driver `acpRegistry`, `source: "local"`,

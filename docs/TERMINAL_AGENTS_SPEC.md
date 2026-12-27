@@ -69,7 +69,7 @@ All findings below were probed on the dev host; nothing is invented:
 | Headless surface | `codex exec` one-shot (prints its session banner immediately); default = the interactive TUI | natively headless AND TUI-capable |
 | Permissions | `codex exec` defaults to sandbox read-only + approval never; `--yolo` (= `--dangerously-bypass-approvals-and-sandbox`) bypasses both | one-shot tasks that write files need `-Yolo` |
 | stdin quirk | `codex exec` prints "Reading additional input from stdin..." and consumes stdin | the launcher's one-shot CLOSES stdin (`$null \| & $CodexExe …`) so a run cannot stall on an open console pipe |
-| Skills | codex loads skills from the SHARED `~\.agents` store (a fresh-home exec read `C:\Users\FOTE\.agents\skills\*.md`) | skills are NOT isolated per clone home (honest limit, shared by design) |
+| Skills | codex loads skills from the SHARED `~\.agents` store (a fresh-home exec read `<user>\.agents\skills\*.md`) | skills are NOT isolated per clone home (honest limit, shared by design) |
 | gemini-cli | `gemini` binary ABSENT (npm globals carry only `@openai`); `~\.gemini` belongs to Antigravity (`agy.exe`, `antigravity*` subdirs) | **deferred-by-absence** — never touched until the real gemini CLI exists |
 
 **Honest limits (live-captured 2026-11-21):**
