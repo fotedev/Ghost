@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "description": "GHOST patch-engine registry - the single source of truth for app.asar patch engines (Phase 2, Issue 1 of docs/GHOST_ENHANCEMENTS_PLAN.md). Read-only consumers: tools/ghost_patch_registry.ps1 (dry-run validator) and tests/ghost_patch_registry.Tests.ps1.",
+  "policy": {
+    "asarPatchEngines": "legacy-only",
+    "legacyApps": [
+      "zcode",
+      "opencode"
+    ],
+    "forbiddenApps": [
+      "autoclaw2",
+      "cline",
+      "workbuddy"
+    ],
+    "rules": [
+      "Legacy asar patch engines are FROZEN to zcode (icon-override, bidi via rtl_universal_injector, business-exchange) and opencode (clone-home). No new asar patch engines are allowed for any other app.",
+      "New suites must NOT ship asar patch engines - isolation uses env levers, argv flags, or launcher-level homes (WorkBuddy/Cline pattern).",
+      "AutoClaw2 keeps its unpacked main.cjs splice (patch_autoclaw2_identity.ps1) FROZEN: no new splice sites, and it must not be converted into an asar engine.",
+      "Cline is Tauri (Rust + wry/WebView2) - no asar exists, nothing patchable by design.",
+      "WorkBuddy is Electron but env-lever only (WORKBUDDY_CONFIG_DIR / WORKBUDDY_USER_DATA_DIR / WORKBUDDY_INSTANCE_NUMBER / WORKBUDDY_DEVICE_ID) - keep it that way.",
+      "Every engine carries: a marker file, an app-update recovery probe (byte signatures or sha-status), a verified swap, -Restore, and node --check on patched JS in-engine."
+    ]
+  },
+  "engines": [
+    {
+      "id": "zcode-icon-override",
+      "app": "zcode",
+      "policyTier": "legacy",
+      "script": "tools/patch_zcode_icon_override.ps1",
+      "mjs": "tools/patch_zcode_icon_override.mjs",
+      "engineVersion": 9,
+      "ps1HasEngineVersionConstant": true,
+      "mjsHasEngineVersionConstant": true,
+      "markerName": "zcode-icon-patch.marker.json",
+      "probeType": "signatures",
+      "probeTiers": {
+        "all": [
+          "ZCODE_ICON_DIR",
+          "ZCODE_AUMID_SUFFIX",
+          "zcode-bidi-auto-style"
+        ]
+      },
+      "notes": "engine v9 = asar surgery; the v7 bidi patch is sourced from rtl_universal_injector.mjs (byte-identical zcodeBidiProfile, genericFallback=false)"
+    },
+    {
+      "id": "zcode-business-exchange",
+      "app": "zcode",
+      "policyTier": "legacy",
+      "script": "tools/patch_zcode_business_exchange.ps1",
+      "mjs": "tools/patch_zcode_business_exchange.mjs",
+      "engineVersion": 1,
+      "ps1HasEngineVersionConstant": false,
+      "mjsHasEngineVersionConstant": false,
+      "markerName": "zcode-business-exchange.marker.json",
+      "probeType": "sha-status",
+      "probeTiers": {
+        "all": [
+          "zLe=6e4"
+        ]
+      },
+      "notes": "entry-scoped (out/host/index.js only): zLe=1e4 -> zLe=6e4 + one 3s-backoff retry in ZaiBusinessTokenResolver; version tracked by the marker's patchVersion=1; manual re-patch after app updates by design"
+    },
+    {
+      "id": "opencode-clone-home",
+      "app": "opencode",
+      "policyTier": "legacy",
+      "script": "tools/patch_opencode_clone_home.ps1",
+      "mjs": "tools/patch_opencode_clone_home.mjs",
+      "engineVersion": 5,
+      "ps1HasEngineVersionConstant": true,
+      "mjsHasEngineVersionConstant": true,
+      "markerName": "opencode-clone-home-patch.marker.json",
+      "probeType": "signatures",
+      "probeTiers": {
+        "core": [
+          "__opencodeCloneHome",
+          "__opencodeCloneIdentity",
+          "--opencode-clone-home"
+        ],
+        "current": [
+          "--opencode-clone-id"
+        ],
+        "svc": [
+          "__opencodeCloneHome||delete"
+        ]
+      },
+      "notes": "v5 = service-registry splice (CS-10); a core-only tree is an OLD-ENGINE patch and must be rebuilt from the pristine backup, never extracted live"
+    },
+    {
+      "id": "rtl-universal-injector-zcode",
+      "app": "zcode",
+      "policyTier": "legacy",
+      "script": "tools/rtl_universal_injector.ps1",
+      "mjs": "tools/rtl_universal_injector.mjs",
+      "engineVersion": 1,
+      "ps1HasEngineVersionConstant": true,
+      "mjsHasEngineVersionConstant": true,
+      "markerName": "rtl-injector-zcode.marker.json",
+      "probeType": "signatures",
+      "probeTiers": {
+        "all": [
+          "zcode-bidi-auto-style"
+        ]
+      },
+      "notes": "Phase 1 unit; standalone bidi injection (generic exposeInMainWorld fallback enabled in standalone profiles, disabled in the icon-engine profile)"
+    }
+  ],
+  "nonAsarPatches": [
+    {
+      "id": "autoclaw2-identity-splice",
+      "app": "autoclaw2",
+      "script": "tools/patch_autoclaw2_identity.ps1",
+      "mechanism": "unpacked main.cjs splice (5 ZWORK_* anchors) - NOT an asar engine; registry lists it for policy completeness only",
+      "policyTier": "frozen-splice"
+    }
+  ]
+}
