@@ -41,6 +41,7 @@ jobs:
         run: |
           $config = New-PesterConfiguration
           $config.Run.Path = 'tests'
+          $config.Run.Exit = $true
           $config.Output.Verbosity = 'Detailed'
           $config.TestResult.Enabled = $true
           $config.TestResult.OutputPath = "$env:TEMP\test-results.xml"

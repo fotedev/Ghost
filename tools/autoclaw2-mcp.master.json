@@ -22,7 +22,14 @@
       "name": "Chrome DevTools",
       "transport": "stdio",
       "command": "C:\\Windows\\System32\\cmd.exe",
-      "args": ["/c", "npx", "-y", "chrome-devtools-mcp@latest", "--auto-connect", "--slim"],
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--auto-connect",
+        "--slim"
+      ],
       "cwd": "",
       "enabled": true,
       "sourcePermission": "allowed",
@@ -34,7 +41,12 @@
       "name": "Playwright",
       "transport": "stdio",
       "command": "C:\\Windows\\System32\\cmd.exe",
-      "args": ["/c", "npx", "-y", "@playwright/mcp@0.0.70"],
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "@playwright/mcp@0.0.70"
+      ],
       "cwd": "",
       "enabled": true,
       "sourcePermission": "allowed",
@@ -42,215 +54,36 @@
       "notes": "local stdio server, no auth"
     },
     {
-      "slug": "upstash",
-      "name": "Upstash",
-      "transport": "http",
-      "endpoint": "https://mcp.upstash.com/mcp",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": false,
-      "credentialHint": "the remote endpoint handles its own OAuth per app"
-    },
-    {
-      "slug": "sentry",
-      "name": "Sentry",
-      "transport": "http",
-      "endpoint": "https://mcp.sentry.dev/mcp",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "credentialHint": "SENTRY_ACCESS_TOKEN header is configured per app - sign in once per clone"
-    },
-    {
-      "slug": "github",
-      "name": "GitHub (Copilot MCP)",
-      "transport": "http",
-      "endpoint": "https://api.githubcopilot.com/mcp/",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "credentialHint": "Authorization header is per account - sign in once per clone in the app"
-    },
-    {
-      "slug": "vercel",
-      "name": "Vercel",
-      "transport": "http",
-      "endpoint": "https://mcp.vercel.com",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "credentialHint": "Authorization header is per account - sign in once per clone in the app"
-    },
-    {
-      "slug": "supabase",
-      "name": "Supabase (main)",
-      "transport": "stdio",
-      "command": "node",
-      "args": [
-        "C:/Users/FOTE/Tools/supabase-mcp/node_modules/@supabase/mcp-server-supabase/dist/cli.js",
-        "--project-ref",
-        "${SUPABASE_PROJECT_REF_MAIN}"
-      ],
-      "cwd": "",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "envKeys": ["SUPABASE_ACCESS_TOKEN"],
-      "credentialHint": "SUPABASE_ACCESS_TOKEN must exist in the machine env (setx); the sync writes env keys by name only"
-    },
-    {
-      "slug": "supabase_masarx",
-      "name": "Supabase (masarx)",
-      "transport": "stdio",
-      "command": "node",
-      "args": [
-        "C:/Users/FOTE/Tools/supabase-mcp/node_modules/@supabase/mcp-server-supabase/dist/cli.js",
-        "--project-ref",
-        "${SUPABASE_PROJECT_REF_MASARX}"
-      ],
-      "cwd": "",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "envKeys": ["SUPABASE_ACCESS_TOKEN"],
-      "credentialHint": "SUPABASE_ACCESS_TOKEN must exist in the machine env (setx); the sync writes env keys by name only"
-    },
-    {
-      "slug": "cloudinary",
-      "name": "Cloudinary",
-      "transport": "stdio",
-      "command": "C:\\Windows\\System32\\cmd.exe",
-      "args": ["/c", "npx", "-y", "@cloudinary/asset-management-mcp", "start"],
-      "cwd": "",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "envKeys": ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"],
-      "credentialHint": "the three CLOUDINARY_* vars must exist in the machine env (setx)"
-    },
-    {
       "slug": "obsidian",
       "name": "Obsidian",
       "transport": "stdio",
       "command": "C:\\Windows\\System32\\cmd.exe",
-      "args": ["/c", "uvx", "mcp-obsidian"],
+      "args": [
+        "/c",
+        "uvx",
+        "mcp-obsidian"
+      ],
       "cwd": "",
       "enabled": true,
       "sourcePermission": "allowed",
       "requiresCredential": true,
-      "envKeys": ["OBSIDIAN_API_KEY", "OBSIDIAN_PROTOCOL", "OBSIDIAN_HOST", "OBSIDIAN_PORT"],
+      "envKeys": [
+        "OBSIDIAN_API_KEY",
+        "OBSIDIAN_PROTOCOL",
+        "OBSIDIAN_HOST",
+        "OBSIDIAN_PORT"
+      ],
       "credentialHint": "OBSIDIAN_* vars must exist in the machine env (setx); the API key is per vault"
     },
     {
-      "slug": "omniroute",
-      "name": "OmniRoute",
-      "transport": "stdio",
-      "command": "C:\\Windows\\System32\\cmd.exe",
-      "args": ["/c", "omniroute", "--mcp"],
-      "cwd": "",
+      "slug": "composio",
+      "name": "Composio",
+      "transport": "http",
+      "endpoint": "https://connect.composio.dev/mcp",
       "enabled": true,
       "sourcePermission": "allowed",
       "requiresCredential": true,
-      "envKeys": ["OMNIROUTE_API_KEY", "OMNIROUTE_BASE_URL"],
-      "credentialHint": "OMNIROUTE_* vars must exist in the machine env (setx); the local router at OMNIROUTE_BASE_URL (default http://localhost:20128) must be running"
-    },
-    {
-      "slug": "cloudflare_api",
-      "name": "Cloudflare API",
-      "transport": "http",
-      "endpoint": "https://mcp.cloudflare.com/mcp",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "credentialHint": "Bearer token (cfut_...) via the app's Edit tool dialog per profile"
-    },
-    {
-      "slug": "cloudflare_docs",
-      "name": "Cloudflare Docs",
-      "transport": "http",
-      "endpoint": "https://docs.mcp.cloudflare.com/mcp",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "credentialHint": "same Cloudflare Bearer token (cfut_...) via the Edit tool dialog per profile"
-    },
-    {
-      "slug": "cloudflare_browser",
-      "name": "Cloudflare Browser",
-      "transport": "http",
-      "endpoint": "https://browser.mcp.cloudflare.com/mcp",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "credentialHint": "same Cloudflare Bearer token (cfut_...) via the Edit tool dialog per profile"
-    },
-    {
-      "slug": "notion",
-      "name": "Notion",
-      "transport": "stdio",
-      "command": "C:\\Windows\\System32\\cmd.exe",
-      "args": ["/c", "npx", "-y", "@notionhq/notion-mcp-server"],
-      "cwd": "",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "envKeys": ["OPEN_API_MCP_TOKEN", "NOTION_TOKEN"],
-      "credentialHint": "OPEN_API_MCP_TOKEN (the current server's env name) must exist in the machine env (setx)"
-    },
-    {
-      "slug": "linkedin",
-      "name": "LinkedIn",
-      "transport": "stdio",
-      "command": "node",
-      "args": ["C:/Users/FOTE/Tools/linkedin-mcp/index.mjs"],
-      "cwd": "",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": true,
-      "envKeys": ["LINKEDIN_ACCESS_TOKEN"],
-      "credentialHint": "LINKEDIN_ACCESS_TOKEN must exist in the machine env (setx)"
-    },
-    {
-      "slug": "stripe",
-      "name": "Stripe",
-      "transport": "http",
-      "endpoint": "https://mcp.stripe.com",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": false,
-      "credentialHint": "the remote endpoint handles its own OAuth per app (sign in or Bearer via Edit)"
-    },
-    {
-      "slug": "resend",
-      "name": "Resend",
-      "transport": "http",
-      "endpoint": "https://mcp.resend.com/mcp",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": false,
-      "credentialHint": "the remote endpoint handles its own OAuth per app (sign in or Bearer via Edit)"
-    },
-    {
-      "slug": "openseo",
-      "name": "OpenSEO",
-      "transport": "http",
-      "endpoint": "https://app.openseo.so/mcp",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": false,
-      "credentialHint": "the remote endpoint handles its own OAuth per app (sign in or Bearer via Edit)"
-    },
-    {
-      "slug": "github_local",
-      "name": "GitHub (local server)",
-      "transport": "stdio",
-      "command": "C:\\Windows\\System32\\cmd.exe",
-      "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-github"],
-      "cwd": "",
-      "enabled": true,
-      "sourcePermission": "allowed",
-      "requiresCredential": false,
-      "notes": "upstream server is deprecated and usually wants GITHUB_PERSONAL_ACCESS_TOKEN - may fail honestly until a token exists"
+      "credentialHint": "x-consumer-api-key (COMPOSIO_API_KEY); sign in once per clone in the app's sources UI; no credential stored in registry"
     }
   ],
   "_samples": [
@@ -259,7 +92,11 @@
       "name": "Filesystem (example stdio)",
       "transport": "stdio",
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\work"],
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "C:\\work"
+      ],
       "cwd": "",
       "enabled": true,
       "sourcePermission": "allowed",

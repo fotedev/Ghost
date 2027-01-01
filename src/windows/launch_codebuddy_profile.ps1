@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
   CodeBuddy CLI multi-account profile pool (CODEBUDDY_CONFIG_DIR isolation).
