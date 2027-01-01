@@ -1,4 +1,4 @@
-﻿# AGENTS.md — GHOST (Guided Hardware & OS Scrubbing Toolkit)
+# AGENTS.md — GHOST (Guided Hardware & OS Scrubbing Toolkit)
 
 ## Project overview
 
@@ -10,13 +10,14 @@ Fresh-start toolkit for local AI-IDE identity stores — **Cursor**, **Windsurf/
 README.md  AGENTS.md  GHOST.bat/ghost.sh     # root launchers (GHOST.exe = the gitignored
                                              #   built desktop launcher hub; scripts live under src/;
                                              #   CLI cheat sheet: docs/cli.md); GHOST.bat =
-                                             #   7 submenus with CONTINUOUS LOCAL numbering
+                                             #   8 submenus with CONTINUOUS LOCAL numbering
                                              #   (IDE Resets [1]-[8] / ZCode Multi-Instance &
                                              #   Clones [1]-[34] / System & GHOST Maintenance
                                              #   [1]-[6] / AutoClaw2 Multi-Instance & Clones
                                              #   [1]-[27] / Cline Multi-Instance & Clones
                                              #   [1]-[23] / OpenCode Multi-Instance & Clones
-                                             #   [1]-[27] / Terminal Agents [1]-[9]) + ANSI
+                                             #   [1]-[27] / Terminal Agents [1]-[9] / WorkBuddy
+                                             #   Multi-Instance & Clones [1]-[23]) + ANSI
                                              #   colors + local chained input
                                              #   per submenu (e.g. "1 3 4"), main-menu sub-paths
                                              #   ("2 1 3 4" = ZCode then run its [1] [3] [4]),
@@ -394,7 +395,32 @@ src/python/                    # stdlib-only Python core (ghost/ package) + ghos
                                #   FK-cascade revert; the auth/app tables never read;
                                #   schema-mismatch refusal on drift) — driven by
                                #   tools/sync_opencode_chats.ps1 (CS-8; tested by
-                               #   tests/python/test_ghost_opencode.py, 15)
+                               #   tests/python/test_ghost_opencode.py, 15);
+                               #   2026-12-03 backup.py LONG-PATH WAVE (live incident): every
+                               #   Win32 boundary in backup_to_timestamped_dir (makedirs/
+                               #   copy2/copytree/rmtree/remove/stats/wal siblings, source AND
+                               #   destination) writes through the \\?\ extended-length prefix
+                               #   when the path exceeds MAX_PATH 260 — LongPathsEnabled-
+                               #   independent (PS 5.1 + .NET accept the prefix, live-verified);
+                               #   the report keeps the CLEAN destination for manifests;
+                               #   dest-parent makedirs moved INSIDE the retry loop (a >MAX_PATH
+                               #   parent used to raise past the report entirely); final OSErrors
+                               #   classified path-length vs locked (WinError 206 /
+                               #   errno.ENAMETOOLONG — 36 POSIX, 38 Windows CRT — the 2026-12-03
+                               #   failure surfaced as "[WinError 3]" and was mislabeled locked);
+                               #   restore.py's generated Restore-Entry resolves every path
+                               #   through the same prefix (raw Test-Path on a >260 path returns
+                               #   $false = silent [SKIP] of an EXISTING backup, live-proven)
+                               #   with .NET parent creation and a raw-string head (a non-raw
+                               #   head ate the trailing backslash of the '\\?\' PS literal as
+                               #   an escaped quote — the generated prefix came out '\\?');
+                               #   pinned by tests/python/test_ghost_core.py BackupLongPathTests
+                               #   (5: file+tree >260 backups, -2 uniquify, prefix shape,
+                               #   classifier); E2E-proven at the live 261-char geometry (backup
+                               #   ok + restore [RESTORED] via the generated script on the dev
+                               #   box, LongPathsEnabled=0); benefits every thin-manifest
+                               #   resetter — they all share the full-path backup-label contract
+                               #   (Get-PathBackupLabel doubles the source depth)
 src/desktop/                   # GHOST.exe desktop launcher sources: GhostHub.cs (single-file
                                #   WinForms hub, C# 5 ONLY for the in-box csc.exe), menu.json
                                #   (runtime-loaded GUI menu data — parity-tested against
@@ -843,7 +869,76 @@ tools/                             # reviewed utilities (block_qoder_domains.ps1
                                    #     2026-11-28 TA-2 closure: per-window classification
                                    #     rides Get-GhostSuiteWindowClassification (the inline
                                    #     copy retired); Pester: tests/watch_suite_taskbar.Tests.ps1 (17);
-                                   #   diagnose_suite_pressure.ps1 — READ-ONLY per-suite
+                                   #   watch_workbuddy_taskbar.ps1 - resident WorkBuddy taskbar-identity
+                                   #     watcher (2026-12-26; WorkBuddy [9] = gid 147; the launcher
+                                   #     ensures it per launch like ZCode 2e): dedicated (not the
+                                   #     generic suite watcher) because the app sets process AUMID
+                                   #     WorkBuddy.WorkBuddyAI unconditionally (product config),
+                                   #     so EVERY window incl. Primary gets a window-store stamp
+                                   #     (clones .c1..c5) + kick every 5s; classification rides
+                                   #     Get-GhostSuiteWindowClassification -Suite workbuddy
+                                   #     (subtree --user-data-dir markers; "[N]" title race guard);
+                                   #     Primary-lnk hijack guard every ~5m (clone-suffixed AUMID /
+                                   #     wiped icon / non-stub target) via the shortcuts installer
+                                   #     -RepairPrimaryAumid child (120s cap, console-less);
+                                   #     mutex GhostWorkBuddyTaskbarWatcher (the launcher probes
+                                   #     the same name) + startup scan; log at
+                                   #     %LOCALAPPDATA%\watch-workbuddy-taskbar\taskbar.log;
+                                   #     live-verified stamps 2026-12-26 (Primary + c1 read-back);
+                                   #   install_workbuddy_clone_shortcuts.ps1 - per-user Desktop +
+                                   #     Start-menu shortcuts for c1..c5 (WorkBuddy [7]/[10] = gids
+                                   #     145/148; AppUserModel.ID = WorkBuddy.WorkBuddyAI.c1..c5 via
+                                   #     IPropertyStore, read back ONLY via Shell ExtendedProperty;
+                                   #     base adopted from the stock lnk only when UNSUFFIXED,
+                                   #     verified constant WorkBuddy.WorkBuddyAI as fallback);
+                                   #     per-clone IconLocation = tools\workbuddy-<color>-branding\
+                                   #     tray_icon.ico (generated placeholders from the stock
+                                   #     Assets logo, hue-rotated per color - TintHue is for
+                                   #     monochrome art and washed this logo's white cat out,
+                                   #     fixed 2026-12-26); -Instance/-Remove/
+                                   #     -RepairPrimaryAumid (restores base AUMID + stub icon);
+                                   #     every write verify-after, failures exit 1;
+                                   #   patch_workbuddy_exe_identity.ps1 - per-color exe copies
+                                   #     (WorkBuddyAI-<Color>.exe in the install version dir;
+                                   #     WorkBuddy [18] = gid 156) on the generic exe_identity_lib
+                                   #     core: icon group + FileDescription "WorkBuddy AI <Color>",
+                                   #     sidecar drift marker, skip-running, verify-after, audit at
+                                   #     %LOCALAPPDATA%\ghost-workbuddy-exe-identity\. Exists because
+                                   #     exe-image readers (Windows TM groups, the RustyFiles dock
+                                   #     icon chain IconSource::File(exe)-first, WinRust topbar/
+                                   #     rtaskmgr) never read the window AUMID stamp; the launcher's
+                                   #     step [2b/4] is the primary path (fresh-check + launch from
+                                   #     the copy, stock fallback loud). Live-built + verified
+                                   #     2026-12-26 (5 copies, c1 launched from its Blue copy);
+                                   #   sync_workbuddy_chats.ps1 - WorkBuddy cross-instance CHAT
+                                   #     sync (WorkBuddy [19] preview = gid 157, [20] sync now
+                                   #     = gid 158; 2026-12-30): all-to-all mesh over the
+                                   #     `sessions` rows + projects\<key>\<id>.jsonl transcripts
+                                   #     of Primary + c1..c5; insert rewrites user_id to the
+                                   #     target account uid + space_id NULL (the sidebar
+                                   #     visibleRows filter), update refreshes metadata from a
+                                   #     newer source + union-merges JSONL by timestamp, target
+                                   #     tombstones respected; RUNNING targets skipped + WARN
+                                   #     unless -AllowRunning (app list is in-memory -> shows
+                                   #     after restart; live-probed); WAL-safe backup + one
+                                   #     transaction + verify-after + manifest/audit under
+                                   #     <config>\.ghost-chat-sync-*; -From one-way, -SessionIds,
+                                   #     -Revert -ImportId (keeps rows modified since import);
+                                   #     all SQL in src/python/ghost/workbuddy.py via
+                                   #     wb-chat-inventory/plan/signature/apply/revert.
+                                   #     Spec: docs/WORKBUDDY_CHAT_SYNC_SPEC.md;
+                                   #   watch_workbuddy_chat_sync.ps1 - resident WorkBuddy chat
+                                   #     sync watcher (WorkBuddy [21] = gid 159): 30 s
+                                   #     wb-chat-signature poll, apply pass on change, mutex
+                                   #     GhostWorkBuddyChatSyncWatcher, opt-in Startup shortcut
+                                   #     "WorkBuddy chat sync watcher.lnk" (-InstallAutostart/
+                                   #     -RemoveAutostart/-RequireAutostart); log
+                                   #     %LOCALAPPDATA%\watch-workbuddy-chat-sync\chat-sync.log;
+                                   #   workbuddy_chat_sync_lib.ps1 - pure helpers shared by the
+                                   #     sync tool + watcher (lockfile/process running probe,
+                                   #     profile descriptors); WorkBuddy [22]/[23] = gids
+                                   #     160/161 install/remove the watcher's Startup shortcut;
+                                   #   diagnose_suite_pressure.ps1 - READ-ONLY per-suite
                                    #     instance-pressure report (2026-11-17; AutoClaw2 [24] =
                                    #     gid 116, Cline [20] = gid 117, OpenCode [24] = gid 118;
                                    #     -Suite autoclaw2|cline|opencode MANDATORY — ZCode keeps
@@ -1835,7 +1930,26 @@ reset_autoclaw2.ps1               # AutoClaw2 (Primary + clones c1..c5): 12 step
                                    #          device-id-shape helpers are Pester-covered via the
                                    #          script's dot-source guard (tests/reset_autoclaw2.Tests.ps1);
                                    #          live acceptance = user-supervised, nothing ran against
-                                   #          live profiles during implementation)
+                                   #          live profiles during implementation);
+                                   #          2026-12-03 BACKUP PATH-LENGTH WAVE (live incident): -Target All
+                                   #          finished 71/72 with Primary's [2/12] failing exactly six
+                                   #          accounts\<sha>\runtime\model-connection-command-claims.enc
+                                   #          backups ("proceeding WITHOUT backup" x6; clones all green;
+                                   #          sibling owner-secrets.enc backed up twice = at [2] AND the
+                                   #          store-delete re-backup, the -2 uniquify copies): the
+                                   #          Get-PathBackupLabel full-path labels DOUBLE the source
+                                   #          depth and Primary's destinations measured 261 chars >
+                                   #          MAX_PATH 260 (LongPathsEnabled=0 on the box) - every copy
+                                   #          attempt failed "[WinError 3]" (the cliff misreport), 6
+                                   #          retries each, reported "locked"; the files were never
+                                   #          locked (step [6] deleted them seconds later) and the app
+                                   #          regenerates them at next sign-in, so the run's loss is
+                                   #          only the six restore points; fixed in the CORE (backup.py
+                                   #          + restore.py, see src/python) and Invoke-GhostCore now
+                                   #          surfaces the core's error+detail on failing exits
+                                   #          instead of discarding the exit-1 report (the
+                                   #          pre-existing Get-Ac2TargetRoots Pester failure is
+                                   #          unrelated and predates this wave)
 reset_cline.ps1                   # Cline (Primary ~\.cline + clones c1..c5): 11 steps/target
                                    #          (2026-11-14, Cline [11]-[17] = gids 91-97, ALL row
                                    #          [17] = gid 97 behind :ConfirmClineReset; OVERRIDES the
@@ -1872,6 +1986,26 @@ reset_opencode.ps1                # OpenCode desktop (Primary + clones c1..c5): 
                                    #          --opencode-clone-home ARGV marker (deterministic);
                                    #          Pester: tests/reset_opencode.Tests.ps1 via the dot-source
                                    #          guard; live acceptance = user-supervised)
+reset_workbuddy.ps1               # WorkBuddy AI desktop (Primary + clones c1..c5): 10 steps/target
+                                   #          (2026-12-26, WorkBuddy [11]-[17] = gids 149-155, ALL row
+                                   #          [17] = gid 155 behind :ConfirmWorkBuddyReset): ONE target
+                                   #          root = the config dir (Primary ~\.workbuddy-ai; clones
+                                   #          WorkBuddyClonesHome\cN\.workbuddy-ai); userData =
+                                   #          <config>\app, sessionData = <config>\app\session.
+                                   #          Device rotation = fresh UUIDv4 into device-id with the
+                                   #          .machine anchor preserved/repaired to the HKLM
+                                   #          MachineGuid (live-verified stickiness semantics -
+                                   #          docs/WORKBUDDY_CLONES_SPEC.md §4) + clones rotate the
+                                   #          launcher's .workbuddy-clone-device-id env source to the
+                                   #          SAME UUID; deletes auth\workbuddy-desktop-ai.info*
+                                   #          + keyblob + login-device-nonce (skip -KeepLogin),
+                                   #          session Local State/network scrub + caches, logs.
+                                   #          workbuddy.db (chats), settings, projects, sessions,
+                                   #          memory, skills, plugins, runtimes PRESERVED. -Target
+                                   #          Primary|c1..c5|All (clones first), -KeepLogin, -DryRun;
+                                   #          thin manifest over the Python core; Pester:
+                                   #          tests/workbuddy_clone.Tests.ps1 via the dot-source guard;
+                                   #          live acceptance = user-supervised)
 change_device_id.ps1              # System-level: Fingerprint (self-test) / LegacyReset (registry GUIDs)
                                    #   / RepairProfiles (ProfileList .bak keys). Windows-only.
                                    #   IDE Resets [1] = LegacyReset behind :ConfirmRun (2026-11-10 — the old
@@ -1989,6 +2123,23 @@ launch_opencode_clone.ps1          # OpenCode desktop clone launcher -Instance c
                                    #   (flag-matched process via WMI; lockfile fallback when command
                                    #   lines are unreadable)
 launch_opencode_clones_all.ps1     # sequential all-five (launcher verify-after + 10s settle)
+launch_workbuddy_clone.ps1         # WorkBuddy AI desktop clone launcher -Instance c1..c5 + -Status
+                                   #   (2026-12-26, WorkBuddy [1]-[6] launch rows = gids 139-144;
+                                   #   Electron 37 app, NATIVE env isolation - NO asar patch:
+                                   #   WORKBUDDY_CONFIG_DIR + WORKBUDDY_USER_DATA_DIR +
+                                   #   WORKBUDDY_INSTANCE_NUMBER (title "WorkBuddy AI [N]") +
+                                   #   WORKBUDDY_DEVICE_ID (the getStableDeviceId override -
+                                   #   per-clone CSPRNG UUID persisted at
+                                   #   <CloneHome>\.workbuddy-clone-device-id; without it a fresh
+                                   #   clone's device-id converges to the HKLM MachineGuid via
+                                   #   the .machine anti-copy anchor). Version ladder -AppDir ->
+                                   #   newest versions\<ver>; never the root stub (drops env =
+                                   #   Primary profile), never elevated; MaxConcurrent RAM guard;
+                                   #   ensures the taskbar watcher (step [2/4]); verify-after =
+                                   #   marker processes + held lockfile + title + Primary
+                                   #   device-id byte-identical. Spec:
+                                   #   docs/WORKBUDDY_CLONES_SPEC.md)
+launch_workbuddy_clones_all.ps1    # sequential all-five (+ -Status for all five)
 ```
 (All .ps1 above live in src/windows/; .sh scripts in src/linux/;
 superseded versions (Qoder v0.1-v0.3, ZCode v1.0-v1.3, MiniMax v1.0-v1.1,
@@ -2099,7 +2250,7 @@ Each IDE script is a **thin target manifest**: dot-source utils -> Assert-Admin 
   output; they survive only in CLI params, dirs, AUMIDs and log filenames,
   and in identification lines as `Color (key)` / `Color / key`.
   **Naming scheme (2026-11-01 display unification):** the shortcut
-  FILE names use the color vocabulary shared by all four suites —
+  FILE names use the color vocabulary shared by all five suites —
   `<Suite> <Color>.lnk` (`ZCode Blue.lnk` .. `ZCode Orange.lnk`, matching the
   `ZCode <Color>` window titles); the pre-unification ordinal/cN names are
   LEGACY and every installer cleans them up on each run. The technical keys
@@ -2679,6 +2830,69 @@ are already stated in the live suites' sections where they apply.
   `-Remove` + a loud running-T3 guard. Pester 8/8 on TEMP fixtures. T3-UI
   acceptance user-supervised.
 
+## Multi-instance conventions (WorkBuddy: Primary + 5 clones)
+
+- Layout: `%USERPROFILE%\WorkBuddyClonesHome\c1..c5\` (each =
+  `\.workbuddy-ai\` = `WORKBUDDY_CONFIG_DIR`). Primary `~\.workbuddy-ai` is
+  NEVER written by clone scripts. Spec: `docs/WORKBUDDY_CLONES_SPEC.md`
+  (5.13.4 ground truth, live-probed 2026-12-26).
+- The app is **Electron with NATIVE env isolation — no asar patch**:
+  `WORKBUDDY_CONFIG_DIR` (fallback `CODEBUDDY_CONFIG_DIR`) → config home;
+  `WORKBUDDY_USER_DATA_DIR` → `<config>\app` (sessionData derives as
+  `<userData>\session`); the app re-exports the config dir to all children.
+  Single-instance = Electron `requestSingleInstanceLock` keyed off
+  userData → clones coexist natively (live-verified with Primary running).
+- **Telemetry device identity has an env override**: `WORKBUDDY_DEVICE_ID`
+  (`getStableDeviceId()` checks it FIRST — files untouched on that path).
+  Without env, a fresh clone's `device-id` converges to the HKLM
+  MachineGuid because the `device-id.machine` anchor trips the
+  copied-from-another-machine reset; rotating `device-id` ALONE (anchor =
+  MachineGuid preserved) sticks (both live-verified). The launcher mints +
+  persists one CSPRNG UUID per clone at
+  `<CloneHome>\.workbuddy-clone-device-id` and sets the env every launch;
+  the reset script rotates BOTH channels to one fresh UUID. Some telemetry
+  still reads MachineGuid directly (`machine-uuid.js`) + QIMEI — shared
+  signals, documented in the spec, not solved.
+- **Chat sync is a separate all-to-all mesh** (`tools\sync_workbuddy_chats.ps1`,
+  WorkBuddy [19]-[23] = gids 157-161; spec `docs/WORKBUDDY_CHAT_SYNC_SPEC.md`):
+  chats = `sessions` rows in `<config>\workbuddy.db` + transcripts in
+  `<config>\projects\<cwd-key>\<session-id>.jsonl`. Visibility requires
+  `transport='local'`, alive `deleted_at`, `user_id` = the target account uid
+  (or ''), and a live/NULL `space_id` — so inserts rewrite `user_id` and null
+  `space_id`. Session ids are preserved (idempotent mesh); a running instance
+  keeps its list in memory, so running targets are skipped unless
+  `-AllowRunning` (the app shows synced chats after restart). Launcher step
+  `[2c/4]` pulls into the clone before boot; the launcher also strips
+  `ELECTRON_RUN_AS_NODE`/`NODE_OPTIONS` for the spawned app (agent shells
+  export them and the Electron exe then exits as plain Node).
+- `WORKBUDDY_INSTANCE_NUMBER` (c1..c5 = 2..6) drives the window title
+  `WorkBuddy AI [N]` and the deep-link scheme suffix. Always set it: the
+  shared `buddy-app://` scheme (and the stub-registered suffixed schemes)
+  land on PRIMARY (versioned installs register the root stub, which knows
+  no env) — clone browser-callback logins are the known degraded flow (v2
+  candidate: a deeplink-forwarder watcher like ZCode's).
+- Launch SEQUENTIALLY via `launch_workbuddy_clone.ps1` / the
+  `WorkBuddy <Color>` shortcuts ONLY — never elevated, never bare
+  `WorkBuddyAI.exe` (root stub drops env → Primary profile). Version
+  ladder: `-AppDir` → newest `versions\<ver>` → loud failure.
+- Taskbar: process AUMID is unconditionally `WorkBuddy.WorkBuddyAI`
+  (product config) → `tools/watch_workbuddy_taskbar.ps1` stamps window
+  stores `.c1..c5` + kick (Primary included); shortcuts carry matching
+  AUMIDs. Per-color exe copies (`WorkBuddyAI-<Color>.exe` in the install
+  version dir, `tools/patch_workbuddy_exe_identity.ps1`, launcher step
+  `[2b/4]`) give the definitive exe-copy classification signal; the bare
+  `WorkBuddy AI` Primary title is authoritative (a Primary launched from a
+  copy is never stamped as a clone). Classification = exe copy first,
+  subtree `--user-data-dir` markers + lockfile + `[N]` titles
+  (suite_status_lib `workbuddy` entry; NO light workers). NO seeding (fresh
+  profile; app downloads runtimes into `<config>\binaries\` on first
+  launch).
+- GHOST.bat main menu **[8]**, submenu locals 1-23, gids 139-161
+  (launch 139-144, shortcuts 145, status 146, watcher 147, remove 148,
+  resets 149-155 with the ALL row behind `:ConfirmWorkBuddyReset`,
+  Task-Manager exe copies 156, chat sync 157-161: preview 157 / sync now
+  158 / watcher 159 / autostart install 160 / remove 161).
+
 ## App cloning playbook (any new app)
 
 When asked to clone ANY app into multi-instance ("clone <app>"), follow
@@ -2706,7 +2920,10 @@ redirection from an argv flag; native per-userData single-instance lock;
 single setAppUserModelId site wrapped + browser-window-created stamper
 with argv identity (ESM main); LIVE-VERIFIED 2026-10-24/25 — coexistence,
 ephemeral service ports, Primary snapshot diff = 0 clone-attributable
-changes; spec docs/OPENCODE_CLONES_SPEC.md). The older AutoClaw v1.20
+changes; spec docs/OPENCODE_CLONES_SPEC.md). WorkBuddy AI (2026-12-26,
+c1..c5, native env levers with NO asar patch; per-color exe copies +
+dedicated taskbar watcher + all-to-all chat sync; spec
+docs/WORKBUDDY_CLONES_SPEC.md). The older AutoClaw v1.20
 suite (shortcut AUMIDs + per-clone icons + taskbar identity v2 via patch
 engine v12) was RETIRED 2026-10-31 with the v1.20 app — its spec and
 scripts live in git history + archive/autoclaw-v1.20/ (see the sunset

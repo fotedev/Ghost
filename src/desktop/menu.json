@@ -358,6 +358,71 @@
       ]
     },
     {
+      "name": "WorkBuddy",
+      "rows": [
+        { "gid": 139, "label": "Launch Blue clone", "tail": "- own config home, own device identity, sign-in", "mode": "detached", "title": "WorkBuddy Blue", "psFlags": "-NoProfile", "script": "src/windows/launch_workbuddy_clone.ps1", "args": [], "notes": [
+          "Launcher opened in a separate window - it closes automatically when done.",
+          "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile."
+        ] },
+        { "gid": 140, "label": "Launch Yellow clone", "mode": "detached", "title": "WorkBuddy Yellow", "psFlags": "-NoProfile", "script": "src/windows/launch_workbuddy_clone.ps1", "args": ["-Instance", "c2"], "notes": [
+          "Launcher opened in a separate window - it closes automatically when done.",
+          "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile."
+        ] },
+        { "gid": 141, "label": "Launch Green clone", "mode": "detached", "title": "WorkBuddy Green", "psFlags": "-NoProfile", "script": "src/windows/launch_workbuddy_clone.ps1", "args": ["-Instance", "c3"], "notes": [
+          "Launcher opened in a separate window - it closes automatically when done.",
+          "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile."
+        ] },
+        { "gid": 142, "label": "Launch Red clone", "mode": "detached", "title": "WorkBuddy Red", "psFlags": "-NoProfile", "script": "src/windows/launch_workbuddy_clone.ps1", "args": ["-Instance", "c4"], "notes": [
+          "Launcher opened in a separate window - it closes automatically when done.",
+          "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile."
+        ] },
+        { "gid": 143, "label": "Launch Orange clone", "mode": "detached", "title": "WorkBuddy Orange", "psFlags": "-NoProfile", "script": "src/windows/launch_workbuddy_clone.ps1", "args": ["-Instance", "c5"], "notes": [
+          "Launcher opened in a separate window - it closes automatically when done.",
+          "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile."
+        ] },
+        { "gid": 144, "label": "Launch ALL clones", "tail": "- Blue..Orange, one after another", "mode": "detached", "title": "WorkBuddy all clones", "psFlags": "-NoProfile", "script": "src/windows/launch_workbuddy_clones_all.ps1", "args": [], "notes": [
+          "Sequential all-five launcher opened in a separate window - it closes when done.",
+          "Clones launch one at a time with a pause between each - do not launch them in parallel."
+        ] },
+        { "gid": 145, "label": "Install clone shortcuts", "tail": "- all 5 - Desktop + Start menu", "mode": "inline-note", "script": "tools/install_workbuddy_clone_shortcuts.ps1", "args": [], "notes": [
+          "Look for the new WorkBuddy Blue..Orange shortcuts on your Desktop and in the Start menu."
+        ] },
+        { "gid": 146, "label": "Clone status", "tail": "- all 5 - locks, device identity, sign-in state", "mode": "inline", "script": "src/windows/launch_workbuddy_clones_all.ps1", "args": ["-Status"], "notes": [] },
+        { "gid": 147, "label": "Taskbar identity watcher", "tail": "- resident - separate taskbar buttons + heals the Primary lnk", "mode": "detached", "title": "WorkBuddy Taskbar Watcher", "psFlags": "-NoProfile", "script": "tools/watch_workbuddy_taskbar.ps1", "args": [], "notes": [
+          "Taskbar watcher opened in a separate window - it keeps running; close it to stop.",
+          "Re-stamps window AUMIDs + heals the Primary lnk. Log: %LOCALAPPDATA%\\watch-workbuddy-taskbar\\taskbar.log"
+        ] },
+        { "gid": 148, "label": "Remove clone shortcuts", "tail": "- Desktop + Start menu", "mode": "inline", "script": "tools/install_workbuddy_clone_shortcuts.ps1", "args": ["-Remove"], "notes": [] },
+        { "gid": 149, "label": "Reset Blue clone", "tail": "- chats + settings kept - re-sign-in after", "mode": "zcode-reset", "script": "src/windows/reset_workbuddy.ps1", "args": ["-Target", "c1"], "notes": [
+          "NOTE: relaunch via the WorkBuddy Blue/Yellow/Green/Red/Orange shortcuts or the launcher - a bare WorkBuddyAI.exe opens the PRIMARY profile."
+        ] },
+        { "gid": 150, "label": "Reset Yellow clone", "tail": "- chats + settings kept - re-sign-in after", "mode": "zcode-reset", "script": "src/windows/reset_workbuddy.ps1", "args": ["-Target", "c2"], "notes": [
+          "NOTE: relaunch via the WorkBuddy Blue/Yellow/Green/Red/Orange shortcuts or the launcher - a bare WorkBuddyAI.exe opens the PRIMARY profile."
+        ] },
+        { "gid": 151, "label": "Reset Green clone", "tail": "- chats + settings kept - re-sign-in after", "mode": "zcode-reset", "script": "src/windows/reset_workbuddy.ps1", "args": ["-Target", "c3"], "notes": [
+          "NOTE: relaunch via the WorkBuddy Blue/Yellow/Green/Red/Orange shortcuts or the launcher - a bare WorkBuddyAI.exe opens the PRIMARY profile."
+        ] },
+        { "gid": 152, "label": "Reset Red clone", "tail": "- chats + settings kept - re-sign-in after", "mode": "zcode-reset", "script": "src/windows/reset_workbuddy.ps1", "args": ["-Target", "c4"], "notes": [
+          "NOTE: relaunch via the WorkBuddy Blue/Yellow/Green/Red/Orange shortcuts or the launcher - a bare WorkBuddyAI.exe opens the PRIMARY profile."
+        ] },
+        { "gid": 153, "label": "Reset Orange clone", "tail": "- chats + settings kept - re-sign-in after", "mode": "zcode-reset", "script": "src/windows/reset_workbuddy.ps1", "args": ["-Target", "c5"], "notes": [
+          "NOTE: relaunch via the WorkBuddy Blue/Yellow/Green/Red/Orange shortcuts or the launcher - a bare WorkBuddyAI.exe opens the PRIMARY profile."
+        ] },
+        { "gid": 154, "label": "Reset Primary", "tail": "- stock profile - chats + settings kept", "mode": "zcode-reset", "script": "src/windows/reset_workbuddy.ps1", "args": ["-Target", "Primary"], "notes": [
+          "NOTE: relaunch via the WorkBuddy Blue/Yellow/Green/Red/Orange shortcuts or the launcher - a bare WorkBuddyAI.exe opens the PRIMARY profile."
+        ] },
+        { "gid": 155, "label": "Reset ALL profiles", "tail": "- Blue..Orange + Primary - asks first", "mode": "confirm-reset", "confirmTitle": "Reset ALL profiles", "confirmText": "This tree-kills the affected profiles and rewrites their identity stores.", "script": "src/windows/reset_workbuddy.ps1", "args": ["-Target", "All"], "notes": [
+          "NOTE: relaunch via the WorkBuddy Blue/Yellow/Green/Red/Orange shortcuts or the launcher - a bare WorkBuddyAI.exe opens the PRIMARY profile."
+        ] },
+        { "gid": 156, "label": "Rebuild clone Task Manager icons", "tail": "- close clones first - per-color exe copies for Task Manager + dock", "mode": "inline", "script": "tools/patch_workbuddy_exe_identity.ps1", "args": ["-Target", "All"], "notes": [] },
+        { "gid": 157, "label": "Preview chat sync", "tail": "- all instances - shows which chats each instance is missing", "mode": "inline", "script": "tools/sync_workbuddy_chats.ps1", "args": [], "notes": [] },
+        { "gid": 158, "label": "Sync chats now", "tail": "- copies chats between Primary + clones - running targets skipped", "mode": "inline", "script": "tools/sync_workbuddy_chats.ps1", "args": ["-Apply"], "notes": [] },
+        { "gid": 159, "label": "Chat sync watcher", "tail": "- resident - syncs chats every 30s while targets are closed", "mode": "detached", "title": "WorkBuddy Chat Sync Watcher", "psFlags": "-NoProfile", "script": "tools/watch_workbuddy_chat_sync.ps1", "args": [], "notes": ["Chat sync watcher opened in a separate window - it keeps running; close it to stop.", "Syncs chats between Primary + clones every 30s; running targets are skipped until closed. Log: %LOCALAPPDATA%\\watch-workbuddy-chat-sync\\chat-sync.log"] },
+        { "gid": 160, "label": "Enable chat sync autostart", "tail": "- Startup shortcut - the watcher runs at every sign-in", "mode": "inline", "script": "tools/watch_workbuddy_chat_sync.ps1", "args": ["-InstallAutostart"], "notes": [] },
+        { "gid": 161, "label": "Disable chat sync autostart", "tail": "- removes the Startup shortcut", "mode": "inline", "script": "tools/watch_workbuddy_chat_sync.ps1", "args": ["-RemoveAutostart"], "notes": [] }
+      ]
+    },
+    {
       "name": "Maintenance",
       "rows": [
         { "gid": 24, "label": "Install or repair the GHOST shortcut", "tail": "- Desktop + repo folder", "mode": "inline-note", "script": "tools/install_ghost_shortcut.ps1", "args": [], "notes": [

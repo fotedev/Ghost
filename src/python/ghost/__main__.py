@@ -17,6 +17,11 @@ bootstrap. Subcommands map 1:1 onto the PowerShell bridges:
                                              OpenCode chat-sync bridges
                                              (tools/sync_opencode_chats.ps1;
                                               see ghost/opencode.py)
+  wb-chat-inventory / wb-chat-plan / wb-chat-signature /
+  wb-chat-apply / wb-chat-revert             WorkBuddy chat-sync bridges
+                                             (tools/sync_workbuddy_chats.ps1,
+                                              tools/watch_workbuddy_chat_sync.ps1;
+                                              see ghost/workbuddy.py)
 
 Print contracts are consumed by PowerShell (ConvertFrom-Json / line
 matching) -- see ghost/sqlite_keys.py docstrings before changing output.
@@ -29,7 +34,7 @@ import base64
 import json
 import sys
 
-from ghost import audit, autoclaw2, autoclaw2_history, autoclaw2_mesh, backup, filesweep, identity, json_merge, json_patch, opencode, platform, restore, sqlite_keys, winstore
+from ghost import audit, autoclaw2, autoclaw2_history, autoclaw2_mesh, backup, filesweep, identity, json_merge, json_patch, opencode, platform, restore, sqlite_keys, winstore, workbuddy
 
 
 def _decode_updates(b64):
@@ -108,6 +113,45 @@ def _cmd_oc_chat_import(args):
 
 def _cmd_oc_chat_revert(args):
     return _run_oc(opencode.oc_chat_revert, args)
+
+
+def _run_wb(fn, args):
+    """Shared wb-chat-* bridge: base64 JSON payload in, JSON verdict out.
+    Refusal -> JSON on stdout + exit 2 (a gate, not a crash); anything
+    else -> exception path (stderr + exit 1) from main()."""
+    payload = _decode_updates(args.payload_b64) if getattr(args, "payload_b64", None) else {}
+    try:
+        result = fn(payload)
+    except workbuddy.Refusal as refusal:
+        print(json.dumps(refusal.as_dict(), ensure_ascii=False))
+        return 2
+    print(json.dumps(result, ensure_ascii=False))
+    ok = result.get("ok", True) if isinstance(result, dict) else True
+    return 0 if ok else 1
+
+
+def _cmd_wb_chat_inventory(args):
+    return _run_wb(workbuddy.chat_inventory, args)
+
+
+def _cmd_wb_chat_plan(args):
+    return _run_wb(workbuddy.chat_plan, args)
+
+
+def _cmd_wb_chat_signature(args):
+    return _run_wb(workbuddy.chat_signature, args)
+
+
+def _cmd_wb_chat_apply(args):
+    return _run_wb(workbuddy.chat_apply, args)
+
+
+def _cmd_wb_chat_reclaim(args):
+    return _run_wb(workbuddy.chat_reclaim, args)
+
+
+def _cmd_wb_chat_revert(args):
+    return _run_wb(workbuddy.chat_revert, args)
 
 
 def _cmd_sqlite_update(args):
@@ -651,6 +695,60 @@ def build_parser():
                    help='base64 of {"target_db", "manifest_path", '
                         '"backup_root", "import_id", "dry_run"}')
     p.set_defaults(func=_cmd_oc_chat_revert)
+
+    # ---- WorkBuddy suite: chat sync (tools/sync_workbuddy_chats.ps1) --------
+    # Same ONE-base64-JSON-payload contract as the ac2-*/oc-* bridges; the
+    # PS orchestrator resolves profiles/paths, the core owns the diff +
+    # transaction. Exit codes: 0 ok, 1 failed verdict, 2 refused by a gate.
+    p = sub.add_parser(
+        "wb-chat-inventory",
+        help="read-only WorkBuddy chat inventory for one profile (counts only)")
+    p.add_argument("payload_b64",
+                   help='base64 of {"profile": {"label": "...", "config_dir": "..."}}')
+    p.set_defaults(func=_cmd_wb_chat_inventory)
+
+    p = sub.add_parser(
+        "wb-chat-plan",
+        help="read-only all-to-all WorkBuddy chat diff (which chats each "
+             "profile is missing or has stale)")
+    p.add_argument("payload_b64",
+                   help='base64 of {"profiles": [...], "sources": [...], '
+                        '"targets": [...], "session_ids": [...]}')
+    p.set_defaults(func=_cmd_wb_chat_plan)
+
+    p = sub.add_parser(
+        "wb-chat-signature",
+        help="cheap store signature per profile (watcher change detection)")
+    p.add_argument("payload_b64", help='base64 of {"profiles": [...]}')
+    p.set_defaults(func=_cmd_wb_chat_signature)
+
+    p = sub.add_parser(
+        "wb-chat-apply",
+        help="copy/merge planned WorkBuddy chats into ONE closed target "
+             "profile (same session ids; backup + one transaction + "
+             "verify-after)")
+    p.add_argument("payload_b64",
+                   help='base64 of {"target", "sources", "actions", '
+                        '"dry_run", "manifest_path", "backup_root", "label"}')
+    p.set_defaults(func=_cmd_wb_chat_apply)
+
+    p = sub.add_parser(
+        "wb-chat-reclaim",
+        help="adopt a profile's other-account local sessions into its current "
+             "account (visibleRows ownership; backup + verify-after)")
+    p.add_argument("payload_b64",
+                   help='base64 of {"target", "dry_run", "manifest_path", '
+                        '"backup_root", "label"}')
+    p.set_defaults(func=_cmd_wb_chat_reclaim)
+
+    p = sub.add_parser(
+        "wb-chat-revert",
+        help="delete exactly what one WorkBuddy chat import inserted "
+             "(manifest-driven)")
+    p.add_argument("payload_b64",
+                   help='base64 of {"target", "manifest_path", "backup_root", '
+                        '"import_id", "dry_run", "label"}')
+    p.set_defaults(func=_cmd_wb_chat_revert)
 
     p = sub.add_parser(
         "paths",
