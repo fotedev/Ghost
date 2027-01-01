@@ -1,5 +1,5 @@
 # Features — GHOST (Guided Hardware & OS Scrubbing Toolkit)
-> Last updated: 2026-12-27
+> Last updated: 2027-01-01
 > Status: `[X]` Complete · `[-]` In Progress · `[!]` Blocked · `[ ]` Planned
 
 ## Multi-instance isolation
@@ -8,6 +8,9 @@
 - `[X]` Cline clone suite (Primary + c1..c5, Tauri-based, no asar patching)
 - `[X]` OpenCode desktop clone suite (Primary + c1..c5, asar patch for clone-home)
 - `[X]` WorkBuddy clone suite (Primary + c1..c5, env levers)
+- `[X]` WorkBuddy cross-instance chat sync (all-to-all mesh: `sync_workbuddy_chats.ps1` preview/apply/revert + `watch_workbuddy_chat_sync.ps1` watcher + launcher pre-launch pull)
+- `[X]` CodeBuddy CLI profile pool (`CODEBUDDY_CONFIG_DIR` isolation across primary + c1..c5, shared locks + 429 cooldowns, Orca `-PoolNext` Command override; no identity spoofing)
+- `[X]` AutoClaw CLI profile pool (tsingliuwin/autoclaw v2 Rust CLI; `USERPROFILE`→`AutoClawCliHome\cN` isolation across primary + c1..c5, shared locks + 429 cooldowns, Orca `openclaw` Command override; no identity spoofing)
 - `[X]` Terminal agents light workers (claude-code, codex)
 - `[X]` new_clone_suite (dynamic scaffold from intake)
 - `[X]` Patch-engine registry (tools\ghost_patch_registry) + asar patch policy (legacy zcode/opencode only)
@@ -16,7 +19,7 @@
 ## Identity resets
 - `[-]` Linux reset scripts (some paths DERIVED; live Linux acceptance pending)
 - `[-]` macOS reset scripts (subset; paths DERIVED, unverified until live Mac)
-- `[X]` Reset scripts for Cursor, Windsurf/Devin, Trae, Qoder, QoderWork, MiniMax/OpenCode, ZCode
+- `[X]` Reset scripts for Cursor, Windsurf/Devin, Trae, Qoder, QoderWork, MiniMax/OpenCode, ZCode, AutoClaw2, Cline, OpenCode desktop, WorkBuddy AI
 - `[X]` Python core (backup, filesweep, winstore, json_patch, json_merge, sqlite_keys) for reset leaf logic
 - `[X]` machine-id / device-id reset (change_device_id.ps1/.sh)
 
