@@ -146,9 +146,9 @@ Describe 'launch_workbuddy_clone helpers' {
                     Select-Object -First 1 -ExpandProperty FullName
                 $exe | Should -Be $expected
 
-                $pinned = Resolve-WorkBuddyAppExe -InstallRoot $root -PinDir (Join-Path $root 'versions\5.13.4')
                 $expectedPin = Get-ChildItem -LiteralPath (Join-Path $root 'versions\5.13.4') -Filter 'WorkBuddyAI-app.exe' |
                     Select-Object -First 1 -ExpandProperty FullName
+                $pinned = Resolve-WorkBuddyAppExe -InstallRoot $root -PinDir (Split-Path -Parent $expectedPin)
                 $pinned | Should -Be $expectedPin
 
                 $missingPin = Resolve-WorkBuddyAppExe -InstallRoot $root -PinDir (Join-Path $root 'versions\0.0.1')
