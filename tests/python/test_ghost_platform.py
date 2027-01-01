@@ -10,7 +10,7 @@ from ghost import platform
 class SlugResolutionTests(unittest.TestCase):
     def test_known_slug_resolves(self):
         report = platform.get_store_paths("zcode")
-        self.assertIn(report["platform"], ("windows", "linux"))
+        self.assertIn(report["platform"], ("windows", "linux", "macos"))
         self.assertEqual(report["slug"], "zcode")
         self.assertTrue(report["paths"])
         for label, path in report["paths"].items():
@@ -60,14 +60,24 @@ class MapIntegrityTests(unittest.TestCase):
                             "path %r must live under %r" % (path, home))
 
     def test_unverified_rows_are_listed(self):
-        # cursor/devin/opencode-cli are verified on BOTH platforms (existing
-        # shipped scripts / live probing). trae/qoder/qoderwork carry derived
-        # LINUX rows that MUST be surfaced as unverified (their Windows sides
-        # are proven by the shipped reset scripts, so the assertion is on the
-        # linux map, not the current platform).
+        # cursor/devin/opencode-cli are verified on Windows and Linux (existing
+        # shipped scripts / live probing). macOS rows stay derived until a live
+        # Mac verifies them. trae/qoder/qoderwork carry derived LINUX rows that
+        # MUST be surfaced as unverified (their Windows sides are proven by the
+        # shipped reset scripts, so assertions target explicit maps rather than
+        # the current platform).
         for slug in ("cursor", "devin", "opencode-cli"):
-            self.assertEqual(platform.get_store_paths(slug)["unverified"], [],
-                             "slug '%s' should be fully verified" % slug)
+            for plat in ("windows", "linux"):
+                unverified = [label for label, entry in
+                              platform.STORE_PATHS[slug][plat].items()
+                              if not entry["verified"]]
+                self.assertEqual(unverified, [],
+                                 "slug '%s' %s map should be verified" % (slug, plat))
+            mac_unverified = [label for label, entry in
+                              platform.STORE_PATHS[slug]["macos"].items()
+                              if not entry["verified"]]
+            self.assertTrue(mac_unverified,
+                            "slug '%s' macOS rows must stay unverified" % slug)
         for slug in ("trae", "qoder", "qoderwork", "zcode"):
             linux_unverified = [label for label, entry in
                                 platform.STORE_PATHS[slug]["linux"].items()

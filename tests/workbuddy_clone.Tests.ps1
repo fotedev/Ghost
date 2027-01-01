@@ -140,10 +140,12 @@ Describe 'launch_workbuddy_clone helpers' {
                 New-Item -ItemType Directory -Path $emptyDir -Force | Out-Null
 
                 $exe = Resolve-WorkBuddyAppExe -InstallRoot $root
-                $exe | Should -Be (Join-Path $root 'versions\5.14.0\WorkBuddyAI-app.exe')
+                $expected = (Resolve-Path -LiteralPath (Join-Path $root 'versions\5.14.0\WorkBuddyAI-app.exe')).Path
+                $exe | Should -Be $expected
 
                 $pinned = Resolve-WorkBuddyAppExe -InstallRoot $root -PinDir (Join-Path $root 'versions\5.13.4')
-                $pinned | Should -Be (Join-Path $root 'versions\5.13.4\WorkBuddyAI-app.exe')
+                $expectedPin = (Resolve-Path -LiteralPath (Join-Path $root 'versions\5.13.4\WorkBuddyAI-app.exe')).Path
+                $pinned | Should -Be $expectedPin
 
                 $missingPin = Resolve-WorkBuddyAppExe -InstallRoot $root -PinDir (Join-Path $root 'versions\0.0.1')
                 $missingPin | Should -BeNullOrEmpty
