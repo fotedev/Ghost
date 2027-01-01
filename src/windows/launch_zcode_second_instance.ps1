@@ -642,13 +642,12 @@ if (Test-Path -LiteralPath $SyncScript) {
     Write-Host 'Step 2d) tools\sync_zcode_assets.ps1 not found - skipping (clone stays as last synced).' -ForegroundColor Yellow
 }
 
-# 2e) Ensure the resident watchers a fresh install needs are alive AND set to
-#     autostart: the MCP sync watcher (Primary config -> every clone, live,
+# 2e) Ensure the resident watchers a fresh install needs are alive during THIS
+#     launch: the MCP sync watcher (Primary config -> every clone, live,
 #     running instances included) and the taskbar identity watcher (anti-merge
-#     stamps). A user who only installs the clones never opens GHOST to start
-#     these manually - so every legitimate clone launch (menu, Desktop/Start
-#     shortcut, Launch ALL) heals both: start hidden when not running, and
-#     install the Startup .lnk once so future logins are covered. Running the
+#     stamps). AUTOSTART IS DELIBERATELY DISABLED (user decision 2026-12-06):
+#     no Startup .lnk is installed/repaired here - renaming a ZCode watcher's
+#     .lnk to .lnk.disabled must survive subsequent clone launches. Running the
 #     ensure twice is harmless: the probe is a mutex test (no WMI), and each
 #     watcher's own mutex guard exits any duplicate copy silently.
 #     Best-effort by contract: any failure warns and NEVER blocks the launch.
@@ -665,21 +664,14 @@ function Ensure-ResidentWatcher([string]$Name, [string]$ScriptPath, [string]$Mut
             Write-Host "[watchers] $Name already running."
             return
         }
-        # One-time: make sure the Startup .lnk exists so future logins are
-        # covered even if this is the only clone launch of the session. The
-        # watcher script owns the .lnk spec (-InstallAutostart verifies after
-        # writing); we only re-check existence and warn, never fail the launch.
-        if (-not (Test-Path -LiteralPath $AutostartLnk)) {
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ScriptPath -InstallAutostart | Out-Null
-            if (-not (Test-Path -LiteralPath $AutostartLnk)) {
-                Write-Host "[watchers] $Name autostart install failed (non-fatal - the watcher still starts now)." -ForegroundColor Yellow
-            }
-        }
+        # Autostart disabled by user decision: NEVER call -InstallAutostart and
+        # never re-create the Startup .lnk. $AutostartLnk is kept in the
+        # signature for call-site compatibility only - untouched here.
         # PS 5.1 ArgumentList joins with spaces WITHOUT quoting: pre-quote the
         # -File path so repo paths containing spaces survive.
         $fileArg = '"{0}"' -f $ScriptPath
         Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', $fileArg)
-        Write-Host "[watchers] started $Name (hidden, autostart ensured)." -ForegroundColor Green
+        Write-Host "[watchers] started $Name (hidden; autostart disabled)." -ForegroundColor Green
     } catch {
         Write-Host "[watchers] $Name could not be ensured ($($_.Exception.Message)) - continuing." -ForegroundColor Yellow
     }
