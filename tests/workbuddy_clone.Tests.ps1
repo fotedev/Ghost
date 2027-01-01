@@ -140,11 +140,15 @@ Describe 'launch_workbuddy_clone helpers' {
                 New-Item -ItemType Directory -Path $emptyDir -Force | Out-Null
 
                 $exe = Resolve-WorkBuddyAppExe -InstallRoot $root
-                $expected = (Resolve-Path -LiteralPath (Join-Path $root 'versions\5.14.0\WorkBuddyAI-app.exe')).Path
+                # Enumerate the expected child: CI exposes TEMP as an 8.3
+                # path, while resolver enumeration returns the long form.
+                $expected = Get-ChildItem -LiteralPath (Join-Path $root 'versions\5.14.0') -Filter 'WorkBuddyAI-app.exe' |
+                    Select-Object -First 1 -ExpandProperty FullName
                 $exe | Should -Be $expected
 
                 $pinned = Resolve-WorkBuddyAppExe -InstallRoot $root -PinDir (Join-Path $root 'versions\5.13.4')
-                $expectedPin = (Resolve-Path -LiteralPath (Join-Path $root 'versions\5.13.4\WorkBuddyAI-app.exe')).Path
+                $expectedPin = Get-ChildItem -LiteralPath (Join-Path $root 'versions\5.13.4') -Filter 'WorkBuddyAI-app.exe' |
+                    Select-Object -First 1 -ExpandProperty FullName
                 $pinned | Should -Be $expectedPin
 
                 $missingPin = Resolve-WorkBuddyAppExe -InstallRoot $root -PinDir (Join-Path $root 'versions\0.0.1')
