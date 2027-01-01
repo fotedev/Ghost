@@ -13,4 +13,11 @@ Contract notes (must stay 1:1 with the PowerShell bridges it replaces):
   string interpolation; values always go through `?` placeholders.
 """
 
+from urllib.parse import quote
+
 __version__ = "1.5.0"
+
+
+def sqlite_ro_uri(path):
+    """Return a SQLite read-only URI without interpreting path characters."""
+    return "file:" + quote(path.replace("\\", "/"), safe="/:") + "?mode=ro"

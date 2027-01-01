@@ -8,6 +8,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- **Sync, profile-pool, updater and parser hardening (2027-01-01)** — WorkBuddy
+  chat apply now refuses unreadable transcripts instead of treating them as
+  empty, snapshots every affected transcript/sidecar, journals `applying`, and
+  rolls back DB + files after exceptions, verification failures or interrupted
+  batches. CodeBuddy profile selection uses mutex-owned `CreateNew` locks with
+  owner-checked cleanup and a real concurrent-worker regression test. Shared
+  percent-encoded SQLite read-only URIs now cover WorkBuddy, AutoClaw2,
+  OpenCode and identity stores on `#`/unicode paths. JSONC argv updates ignore
+  commented `crash-reporter-id` decoys and verify an active property. Direct
+  ZIP updates restore replaced files and remove additions after any mid-sync
+  failure. CI adds Windows PowerShell 5.1 Pester and macOS Python/Bash jobs.
 - **WorkBuddy chat sync, two 2026-12-30 live incidents** (user report: chats did
   not sync after closing every instance; taskbar buttons still merged):
   1. the clone launcher's pre-launch pull (`launch_workbuddy_clone.ps1` step

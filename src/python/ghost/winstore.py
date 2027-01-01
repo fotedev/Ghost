@@ -46,6 +46,70 @@ def _read_raw(path):
         return f.read()
 
 
+def _jsonc_code_view(raw):
+    """Blank comments without moving offsets; strings and newlines survive."""
+    out = list(raw)
+    state = "code"
+    escaped = False
+    i = 0
+    while i < len(raw):
+        c = raw[i]
+        n = raw[i + 1] if i + 1 < len(raw) else ""
+        if state == "code":
+            if c == '"':
+                state = "string"
+                escaped = False
+            elif c == "/" and n == "/":
+                out[i] = out[i + 1] = " "
+                state = "line-comment"
+                i += 2
+                continue
+            elif c == "/" and n == "*":
+                out[i] = out[i + 1] = " "
+                state = "block-comment"
+                i += 2
+                continue
+        elif state == "string":
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
+                state = "code"
+        elif state == "line-comment":
+            if c in "\r\n":
+                state = "code"
+            else:
+                out[i] = " "
+        else:  # block-comment
+            if c == "*" and n == "/":
+                out[i] = out[i + 1] = " "
+                state = "code"
+                i += 2
+                continue
+            if c not in "\r\n":
+                out[i] = " "
+        i += 1
+    return "".join(out)
+
+
+def _insert_jsonc_property(raw, code, replacement):
+    """Insert into the trailing root object, before trailing comments."""
+    trimmed = code.rstrip()
+    if not trimmed.endswith("}"):
+        return None
+    close = len(trimmed) - 1
+    open_brace = code.find("{")
+    if open_brace < 0 or open_brace > close:
+        return None
+    active = [i for i in range(open_brace + 1, close) if not code[i].isspace()]
+    if not active:
+        return raw[:close].rstrip() + "\n  " + replacement + "\n" + raw[close:]
+    last = active[-1]
+    comma = "" if code[last] == "," else ","
+    return raw[:last + 1] + comma + "\n  " + replacement + "\n" + raw[last + 1:]
+
+
 def _maybe_backup(path, backup_root, label, report):
     backup_report = backup_to_timestamped_dir(path, backup_root, label)
     if backup_report["ok"]:
@@ -333,8 +397,9 @@ def patch_argv_json(path, backup_root, label, new_id=None, username=None):
         new_id = str(uuid.uuid4()).lower()
 
     raw = _read_raw(path)
+    code = _jsonc_code_view(raw)
     import re as _re
-    before_match = _re.search(r'"crash-reporter-id"\s*:\s*"([^"]+)"', raw)
+    before_match = _re.search(r'"crash-reporter-id"\s*:\s*"([^"]+)"', code)
     if before_match:
         report["before"] = before_match.group(1)
 
@@ -342,17 +407,14 @@ def patch_argv_json(path, backup_root, label, new_id=None, username=None):
 
     pattern = r'"crash-reporter-id"\s*:\s*"[^"]+"'
     replacement = '"crash-reporter-id": "' + new_id + '"'
-    if _re.search(pattern, raw):
-        new_raw = _re.sub(pattern, replacement, raw)
+    matches = list(_re.finditer(pattern, code))
+    if matches:
+        new_raw = raw
+        for match in reversed(matches):
+            new_raw = new_raw[:match.start()] + replacement + new_raw[match.end():]
     else:
-        trimmed = raw.rstrip()
-        if trimmed.endswith("}"):
-            inner = trimmed[:-1].rstrip()
-            if inner.endswith("{"):
-                new_raw = inner + '\n  ' + replacement + '\n}'
-            else:
-                new_raw = inner.rstrip(",") + ',\n  ' + replacement + '\n}'
-        else:
+        new_raw = _insert_jsonc_property(raw, code, replacement)
+        if new_raw is None:
             report["error"] = "unparseable: no JSON object to extend"
             return report
 
@@ -363,7 +425,8 @@ def patch_argv_json(path, backup_root, label, new_id=None, username=None):
     _write_raw(path, new_raw)
 
     verify_raw = _read_raw(path)
-    verify_match = _re.search(r'"crash-reporter-id"\s*:\s*"([^"]+)"', verify_raw)
+    verify_code = _jsonc_code_view(verify_raw)
+    verify_match = _re.search(r'"crash-reporter-id"\s*:\s*"([^"]+)"', verify_code)
     report["after"] = verify_match.group(1) if verify_match else None
     if report["after"] == new_id:
         report["ok"] = True

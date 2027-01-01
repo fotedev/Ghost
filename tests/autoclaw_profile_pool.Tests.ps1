@@ -95,3 +95,80 @@ Describe 'launch_autoclaw_profile.ps1 (static contract)' {
         ($script:Raw -match '(?<![\w])\$Input\b') | Should -BeFalse
     }
 }
+
+Describe 'launch_codebuddy_profile.ps1 (atomic profile pool)' {
+    BeforeAll {
+        $script:CodeBuddyScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'src\windows\launch_codebuddy_profile.ps1'
+        $script:CodeBuddyRaw = [System.IO.File]::ReadAllText($script:CodeBuddyScript)
+        $tokens = $null
+        $errors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseFile($script:CodeBuddyScript, [ref]$tokens, [ref]$errors)
+        $script:CodeBuddyParseErrors = @($errors)
+    }
+
+    It 'parses and uses mutex-owned CreateNew locks instead of clobbering Set-Content' {
+        $script:CodeBuddyParseErrors.Count | Should -Be 0
+        $script:CodeBuddyRaw.Contains('[System.IO.FileMode]::CreateNew') | Should -BeTrue
+        $script:CodeBuddyRaw.Contains('[System.Threading.Mutex]::new') | Should -BeTrue
+        $script:CodeBuddyRaw.Contains('Set-Content -LiteralPath $lock') | Should -BeFalse
+        $script:CodeBuddyRaw.Contains('$current.owner -eq $owner') | Should -BeTrue
+    }
+
+    It 'lets only one concurrent explicit worker own a profile and preserves the active lock' {
+        $root = Join-Path $env:TEMP ("codebuddy-pool-test-" + [guid]::NewGuid().ToString('N'))
+        $homeDir = Join-Path $root 'home'
+        $appData = Join-Path $root 'appdata'
+        $profileDir = Join-Path $homeDir 'WorkBuddyClonesHome\c1\.workbuddy-ai'
+        $npmDir = Join-Path $appData 'npm'
+        New-Item -ItemType Directory -Path $profileDir,$npmDir -Force | Out-Null
+        $stub = Join-Path $npmDir 'codebuddy.ps1'
+        [System.IO.File]::WriteAllText($stub, "Start-Sleep -Milliseconds 1800`nexit 0`n")
+        $oldHome = $env:USERPROFILE
+        $oldAppData = $env:APPDATA
+        $first = $null
+        $second = $null
+        try {
+            $env:USERPROFILE = $homeDir
+            $env:APPDATA = $appData
+            $exe = (Get-Process -Id $PID).Path
+            $argLine = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Profile c1' -f $script:CodeBuddyScript
+            function Start-CodeBuddyWorker([string]$fileName, [string]$workerArgs) {
+                $info = [System.Diagnostics.ProcessStartInfo]::new()
+                $info.FileName = $fileName
+                $info.Arguments = $workerArgs
+                $info.UseShellExecute = $false
+                $info.CreateNoWindow = $true
+                $process = [System.Diagnostics.Process]::new()
+                $process.StartInfo = $info
+                [void]$process.Start()
+                return $process
+            }
+            $first = Start-CodeBuddyWorker $exe $argLine
+            $lock = Join-Path $homeDir '.codebuddy-pool\c1.lock'
+            $ready = $false
+            for ($i = 0; $i -lt 80; $i++) {
+                if (Test-Path -LiteralPath $lock) { $ready = $true; break }
+                if ($first.HasExited) { break }
+                Start-Sleep -Milliseconds 50
+            }
+            $ready | Should -BeTrue -Because 'first worker must publish its owned lock'
+            $second = Start-CodeBuddyWorker $exe $argLine
+            $second.WaitForExit(15000) | Should -BeTrue
+            $second.Refresh()
+            $second.ExitCode | Should -Not -BeNullOrEmpty
+            $second.ExitCode | Should -Not -Be 0
+            $first.HasExited | Should -BeFalse
+            Test-Path -LiteralPath $lock | Should -BeTrue -Because 'the rejected worker must not delete the active owner lock'
+            $first.WaitForExit(15000) | Should -BeTrue
+            $first.Refresh()
+            $first.ExitCode | Should -Be 0
+            Test-Path -LiteralPath $lock | Should -BeFalse
+        } finally {
+            if ($first -and -not $first.HasExited) { Stop-Process -Id $first.Id -Force -ErrorAction SilentlyContinue }
+            if ($second -and -not $second.HasExited) { Stop-Process -Id $second.Id -Force -ErrorAction SilentlyContinue }
+            $env:USERPROFILE = $oldHome
+            $env:APPDATA = $oldAppData
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}

@@ -141,25 +141,75 @@ function Cooldown-Remaining([string]$n) {
   return 0
 }
 
-function Invoke-Profile([string]$n, [string[]]$extra) {
+function Invoke-Profile([string]$n, [string[]]$extra, [switch]$SkipIfBusy) {
+  $script:LastProfileSkipped = $false
   $profileDir = $Profiles[$n]
   if (-not (Test-Path -LiteralPath $profileDir)) {
     throw "Profile '$n' config dir does not exist yet: $profileDir (sign in once with -Profile $n)"
   }
   $lock = LockPath $n
-  $state = @{ pid = $PID; profile = $n; startedAt = (Get-Date).ToString('o') } | ConvertTo-Json -Compress
-  Set-Content -LiteralPath $lock -Value $state -Encoding ascii -NoNewline
-  if ((Get-Content -LiteralPath $lock -Raw) -ne $state) { throw 'Lock write verification failed' }
-  Write-Audit "acquire $n pid=$PID args=$($extra -join ' ')"
+  $owner = [guid]::NewGuid().ToString('N')
+  $state = @{ pid = $PID; profile = $n; owner = $owner; startedAt = (Get-Date).ToString('o') } | ConvertTo-Json -Compress
+
+  # The named mutex is the ownership primitive: Windows releases it on process
+  # death, and no other pool worker can acquire the profile during cleanup.
+  # The CreateNew file is the inspectable status/audit record, not a lock
+  # acquired by a racy Test-Path + Set-Content sequence.
+  $mutex = [System.Threading.Mutex]::new($false, "Local\GHOST-CodeBuddy-$n")
+  $owned = $false
+  try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+  if (-not $owned) {
+    $mutex.Dispose()
+    if ($SkipIfBusy) {
+      $script:LastProfileSkipped = $true
+      Write-Audit "skip $n busy"
+      return
+    }
+    throw "Profile '$n' is already locked by another pool process. Clear stale state with -Release $n after that process exits."
+  }
+
   $old = $env:CODEBUDDY_CONFIG_DIR
-  $env:CODEBUDDY_CONFIG_DIR = $profileDir
+  $code = 1
   try {
-    & $Cli @extra
-    $code = $LASTEXITCODE
+    if (Is-Locked $n) {
+      if ($SkipIfBusy) { $script:LastProfileSkipped = $true; return }
+      throw "Profile '$n' is already locked by another process."
+    }
+    $fs = $null
+    try {
+      $fs = [System.IO.File]::Open($lock, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+    } catch [System.IO.IOException] {
+      if ($SkipIfBusy) { $script:LastProfileSkipped = $true; return }
+      throw
+    }
+    try {
+      $stream = New-Object System.IO.StreamWriter($fs)
+      $stream.Write($state)
+      $stream.Flush()
+      $stream.Dispose()
+      if ((Get-Content -LiteralPath $lock -Raw) -ne $state) { throw 'Lock write verification failed' }
+      Write-Audit "acquire $n pid=$PID owner=$owner args=$($extra -join ' ')"
+      $env:CODEBUDDY_CONFIG_DIR = $profileDir
+      & $Cli @extra
+      $code = $LASTEXITCODE
+    } finally {
+      if ($fs) { $fs.Dispose() }
+    }
   } finally {
     $env:CODEBUDDY_CONFIG_DIR = $old
-    Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue
-    Write-Audit "release $n pid=$PID exit=$code"
+    if (Test-Path -LiteralPath $lock) {
+      try {
+        $current = Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json
+        if ($current.owner -eq $owner) {
+          Remove-Item -LiteralPath $lock -Force -ErrorAction Stop
+        }
+      } catch {
+        Write-Warning "Could not verify/remove owned lock $lock - leaving it for stale-lock recovery."
+      }
+    }
+    Write-Audit "release $n pid=$PID owner=$owner exit=$code"
+    $mutex.ReleaseMutex()
+    $mutex.Dispose()
   }
   exit $code
 }
@@ -212,7 +262,8 @@ if ($PoolNext) {
     if ((Cooldown-Remaining $n) -gt 0) { continue }
     if (Is-Locked $n) { continue }
     Write-Cursor $i
-    Invoke-Profile $n $Passthrough
+    Invoke-Profile $n $Passthrough -SkipIfBusy
+    if ($script:LastProfileSkipped) { continue }
   }
   Write-Error 'All CodeBuddy profiles are locked or in cooldown. Wait for the earliest cooldown to expire, then retry.'
   exit 429

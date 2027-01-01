@@ -41,7 +41,8 @@ import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from urllib.parse import quote
+
+from ghost import sqlite_ro_uri
 
 MANIFEST_NAME = "chat-sync-manifest.json"
 
@@ -75,7 +76,7 @@ class Refusal(Exception):
 # connections / schema gate
 
 def _uri(path):
-    return "file:" + quote(path.replace("\\", "/"), safe="/:") + "?mode=ro"
+    return sqlite_ro_uri(path)
 
 
 def ro_connect(path):

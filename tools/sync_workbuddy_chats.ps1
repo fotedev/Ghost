@@ -365,7 +365,12 @@ foreach ($t in $planVerdict.targets) {
         continue
     }
     if ($v.status -ne 'ok') {
-        Write-Host ("  [FAILED] {0}: verdict '{1}' - problems: {2}; restore the backup at {3}" -f $t.label, $v.status, (@($v.verify.problems) -join '; '), $v.backup) -ForegroundColor Red
+        $recovery = if ($v.rolled_back) {
+            "database/files rolled back automatically; backup retained at $($v.backup)"
+        } else {
+            "automatic rollback FAILED ($(@($v.rollback_problems) -join '; ')); restore the backup at $($v.backup)"
+        }
+        Write-Host ("  [FAILED] {0}: verdict '{1}' - problems: {2}; {3}" -f $t.label, $v.status, (@($v.verify.problems) -join '; '), $recovery) -ForegroundColor Red
         $exitCode = 1
         continue
     }

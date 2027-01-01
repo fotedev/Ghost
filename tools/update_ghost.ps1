@@ -9,9 +9,10 @@
 
   1. Git missing + a GHOST folder copy (Download ZIP)  -> direct-download
      update without Git: fetch the latest GitHub archive, extract it, and
-     replace the GHOST program files in place. Add/overwrite only - nothing
-     is ever deleted - every replaced file is backed up first to
-     %TEMP%\ghost-backup-<ts> and verify-after compared by SHA256.
+     replace the GHOST program files in place. A successful sync only adds or
+     overwrites - every replaced file is backed up first to
+     %TEMP%\ghost-backup-<ts> and verify-after compared by SHA256. Any sync
+     failure restores replacements and removes files added by that update.
   2. Git missing otherwise -> guidance (winget / git-scm.com / manual ZIP)
      and exit 1.
   3. Git present + not a git work tree (Download ZIP) -> offer an in-place
@@ -175,11 +176,48 @@ function Show-GitInstallTip {
   Write-Host ("     or grab the latest ZIP: {0}" -f $ZipUrl) -ForegroundColor Gray
 }
 
+function Restore-GhostZipUpdate {
+  # Best-effort complete rollback with verify-after on every path. The caller
+  # retains the backup and prints every error; mixed-version success is never
+  # silently accepted.
+  param(
+    [string]$Root,
+    [string]$BackupRoot,
+    [string[]]$ReplacedFiles,
+    [string[]]$AddedFiles
+  )
+  $errors = @()
+  for ($i = $ReplacedFiles.Count - 1; $i -ge 0; $i--) {
+    $rel = $ReplacedFiles[$i]
+    try {
+      $backup = Join-Path $BackupRoot $rel
+      $dest = Join-Path $Root $rel
+      Copy-Item -LiteralPath $backup -Destination $dest -Force -ErrorAction Stop
+      if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne
+          (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash) {
+        throw "restored hash mismatch: $rel"
+      }
+    } catch { $errors += $rel }
+  }
+  for ($i = $AddedFiles.Count - 1; $i -ge 0; $i--) {
+    $rel = $AddedFiles[$i]
+    try {
+      $dest = Join-Path $Root $rel
+      if (Test-Path -LiteralPath $dest) {
+        Remove-Item -LiteralPath $dest -Force -ErrorAction Stop
+      }
+      if (Test-Path -LiteralPath $dest) { throw "added file still present: $rel" }
+    } catch { $errors += $rel }
+  }
+  return $errors
+}
+
 function Update-GhostZipCopy {
   # No-git path: update a ZIP-extracted GHOST folder by downloading the
   # latest GitHub archive. Add/overwrite only - nothing is ever deleted;
   # every replaced file is backed up to %TEMP%\ghost-backup-<ts> first and
-  # verify-after compared by SHA256. Returns 'updated', 'aborted' or 'failed'.
+  # verify-after compared by SHA256. A failed sync rolls the whole tree back.
+  # Returns 'updated', 'aborted' or 'failed'.
   if ($CheckOnly) {
     Write-Host '  [warn] this folder is a ZIP copy and Git is not installed - cannot check for updates here.' -ForegroundColor Yellow
     Write-Host '  Run again without -CheckOnly to update it by direct download.' -ForegroundColor Yellow
@@ -188,7 +226,7 @@ function Update-GhostZipCopy {
   Write-Host '  Git is not installed, but this ZIP copy can still be updated directly from GitHub:' -ForegroundColor Yellow
   Write-Host '    - download the latest archive and replace the GHOST program files in place'
   Write-Host '    - your local files (.envlocal, ID_Backups, shortcuts, anything you added) are kept'
-  Write-Host '    - no file is ever deleted; every replaced file is backed up first'
+  Write-Host '    - no pre-existing file is deleted; failed-update additions are rolled back'
   $answer = 'n'
   if ($Convert) { $answer = 'y' } else { $answer = Read-Host '  Update this ZIP copy via direct download (y/N)' }
   if ($answer -notmatch '^(y|yes)$') {
@@ -255,7 +293,7 @@ function Update-GhostZipCopy {
     Write-Host ("  [ok] extracted: {0}" -f $srcRoot)
 
     # ---- [3/4] Sync (add/overwrite only, nothing is deleted) ---------------
-    Write-Host '[3/4] Syncing into the folder (add/overwrite only, nothing is deleted)...'
+    Write-Host '[3/4] Syncing into the folder (add/overwrite only; pre-existing files are never deleted)...'
     $batPath = Join-Path $RepoRoot 'GHOST.bat'
     $oldBatHash = $null
     if (Test-Path -LiteralPath $batPath -PathType Leaf) {
@@ -265,6 +303,8 @@ function Update-GhostZipCopy {
     $updated = 0
     $identical = 0
     $failedFiles = @()
+    $replacedFiles = @()
+    $addedFiles = @()
     $sourceFiles = @(Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Force)
     foreach ($srcFile in $sourceFiles) {
       $rel = $srcFile.FullName.Substring($srcRoot.Length).TrimStart('\', '/')
@@ -290,6 +330,14 @@ function Update-GhostZipCopy {
             $null = New-Item -ItemType Directory -Path $backupParent -Force
           }
           Copy-Item -LiteralPath $dest -Destination $backupDest -Force
+          if ((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne
+              (Get-FileHash -LiteralPath $backupDest -Algorithm SHA256).Hash) {
+            throw "backup hash mismatch: $rel"
+          }
+          $replacedFiles += $rel
+        }
+        else {
+          $addedFiles += $rel
         }
         Copy-Item -LiteralPath $srcFile.FullName -Destination $dest -Force
         $afterHash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
@@ -310,7 +358,15 @@ function Update-GhostZipCopy {
       Write-Host ("  [FAILED] {0} file(s) did not verify after copy:" -f $failedFiles.Count) -ForegroundColor Red
       $failedFiles | Select-Object -First 10 | ForEach-Object { Write-Host "    $_" }
       if ($failedFiles.Count -gt 10) { Write-Host ("    ... and {0} more" -f ($failedFiles.Count - 10)) }
-      if ($updated -gt 0 -or (Test-Path -LiteralPath $backupDir)) {
+      $rollbackErrors = @(Restore-GhostZipUpdate -Root $RepoRoot -BackupRoot $backupDir `
+        -ReplacedFiles $replacedFiles -AddedFiles $addedFiles)
+      if ($rollbackErrors.Count -eq 0) {
+        Write-Host ("  [rollback] restored {0} replaced file(s) and removed {1} added file(s); the pre-update tree is restored." -f $replacedFiles.Count, $addedFiles.Count) -ForegroundColor Yellow
+      }
+      else {
+        Write-Host ("  [rollback FAILED] {0} path(s) still need manual recovery: {1}" -f $rollbackErrors.Count, ($rollbackErrors -join ', ')) -ForegroundColor Red
+      }
+      if (Test-Path -LiteralPath $backupDir) {
         Write-Host ("  Pre-update copies of replaced files: {0}" -f $backupDir) -ForegroundColor Yellow
       }
       return 'failed'

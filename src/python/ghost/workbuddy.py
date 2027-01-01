@@ -61,10 +61,12 @@ Sync model (all-to-all mesh, session id preserved):
     user_id/space_id/pin_order/unread/deleted_at; transcripts are merged
     with the app's own line-union rule.
   - Every apply backs up the target DB (sqlite3 backup API, WAL-safe) and
-    any transcript files it rewrites, writes the DB in ONE transaction,
-    copies/merges files, then re-reads and compares everything
-    (verify-after). A batch is recorded in `<config>\\.ghost-chat-sync-manifest.json`
-    so `-Revert -ImportId` can delete what an import inserted.
+    every transcript/sidecar it may rewrite, journals `applying` before the
+    DB transaction, then re-reads and compares everything (verify-after).
+    Exceptions, verification failures, or a later run discovering an
+    interrupted batch restore the DB and files. A terminal batch is recorded
+    in `<config>\\.ghost-chat-sync-manifest.json` so `-Revert -ImportId`
+    can delete what an import inserted.
 
 Counts and ids are reported; message bodies are never logged or returned.
 """
@@ -76,6 +78,8 @@ import re
 import shutil
 import sqlite3
 from datetime import datetime, timezone
+
+from ghost import sqlite_ro_uri
 
 MANIFEST_NAME = ".ghost-chat-sync-manifest.json"
 
@@ -127,7 +131,7 @@ def _now_iso():
 
 
 def _ro_uri(path):
-    return "file:" + path.replace("\\", "/") + "?mode=ro"
+    return sqlite_ro_uri(path)
 
 
 def _connect_ro(path):
@@ -301,8 +305,10 @@ def _read_lines(path):
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             return [ln.rstrip("\r\n") for ln in fh if ln.strip()]
-    except OSError:
-        return []
+    except OSError as exc:
+        raise Refusal(
+            "file-read-failed",
+            "cannot read session file {0}: {1}".format(path, exc)) from exc
 
 
 def _line_ts(line):
@@ -372,11 +378,21 @@ def _dir_entries(root):
     return out
 
 
+def _file_hash(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _copy_file_atomic(src, dst):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     tmp = dst + ".ghost-tmp"
     shutil.copy2(src, tmp)
     os.replace(tmp, dst)
+    if _file_hash(src) != _file_hash(dst):
+        raise OSError("file verify mismatch after copy: {0}".format(dst))
 
 
 # ---------------------------------------------------------------------------
@@ -627,8 +643,13 @@ def _load_manifest(path):
                 data = json.load(fh)
             if isinstance(data, dict) and isinstance(data.get("batches"), dict):
                 return data
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as exc:
+            raise Refusal(
+                "manifest-invalid",
+                "cannot read chat-sync manifest {0}: {1}".format(path, exc)) from exc
+        # A present but unusable manifest may hide an 'applying' recovery
+        # journal or revert lineage; never replace it with an empty one.
+        raise Refusal("manifest-invalid", "invalid chat-sync manifest: {0}".format(path))
     return {"version": 1, "batches": {}}
 
 
@@ -656,6 +677,122 @@ def _backup_file(src, dest_root, rel):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     if os.path.isfile(src):
         shutil.copy2(src, dest)
+        if _file_hash(src) != _file_hash(dest):
+            raise OSError("backup verify mismatch: {0}".format(dest))
+
+
+def _backup_session_files(config_dir, sid, preferred_key, backup_dir):
+    """Snapshot every existing transcript/sidecar for rollback, not just JSONL."""
+    existing_key, _jsonl = find_transcript(config_dir, sid)
+    keys = []
+    for key in (existing_key, preferred_key):
+        if key and key not in keys:
+            keys.append(key)
+    for key in keys:
+        pdir = os.path.join(config_dir, "projects", key)
+        try:
+            names = sorted(os.listdir(pdir))
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise Refusal(
+                "file-backup-failed",
+                "cannot list session files at {0}: {1}".format(pdir, exc)) from exc
+        for name in names:
+            if name != sid and not name.startswith(sid + "."):
+                continue
+            src = os.path.join(pdir, name)
+            if os.path.isdir(src):
+                for rel in _dir_entries(src):
+                    _backup_file(os.path.join(src, rel), backup_dir,
+                                 os.path.join(key, name, rel))
+            elif os.path.isfile(src):
+                _backup_file(src, backup_dir, os.path.join(key, name))
+    return keys
+
+
+def _restore_db(backup, db):
+    src = sqlite3.connect(_ro_uri(backup), uri=True)
+    dst = _connect_rw(db)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    con = _connect_ro(db)
+    try:
+        verdict = con.execute("PRAGMA quick_check").fetchone()[0]
+    finally:
+        con.close()
+    if verdict != "ok":
+        raise sqlite3.DatabaseError("restored DB quick_check failed: {0}".format(verdict))
+
+
+def _restore_session_files(config_dir, sid, keys, backup_dir):
+    for key in keys:
+        pdir = os.path.join(config_dir, "projects", key)
+        if os.path.isdir(pdir):
+            for name in os.listdir(pdir):
+                if name == sid or name.startswith(sid + "."):
+                    path = os.path.join(pdir, name)
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    else:
+                        os.remove(path)
+        backup_project = os.path.join(backup_dir, "files", key)
+        if not os.path.isdir(backup_project):
+            continue
+        for rel in _dir_entries(backup_project):
+            top = rel.split(os.sep)[0]
+            if top != sid and not top.startswith(sid + "."):
+                continue
+            src = os.path.join(backup_project, rel)
+            dst = os.path.join(pdir, rel)
+            _copy_file_atomic(src, dst)
+            if _file_hash(src) != _file_hash(dst):
+                raise OSError("restored file verify mismatch: {0}".format(dst))
+
+
+def _rollback_apply(tdb, tconfig, backup_dir, sessions):
+    backup_db = os.path.join(backup_dir, "workbuddy.db") if backup_dir else ""
+    if not backup_db or not os.path.isfile(backup_db):
+        # Never delete current files when there is no complete restore source.
+        return ["rollback backup missing: {0}".format(backup_db or "<unset>")]
+    problems = []
+    try:
+        _restore_db(backup_db, tdb)
+    except (OSError, sqlite3.Error, Refusal) as exc:
+        problems.append("database rollback: {0}".format(exc))
+    for session in sessions:
+        keys = session.get("file_roots") or [session.get("project_key")]
+        try:
+            _restore_session_files(tconfig, session["id"], keys, backup_dir)
+        except (OSError, Refusal) as exc:
+            problems.append("{0} file rollback: {1}".format(session["id"], exc))
+    return problems
+
+
+def _recover_interrupted(manifest_path, tdb, tconfig):
+    """Roll back a batch left 'applying' by a process kill before replanning."""
+    manifest = _load_manifest(manifest_path)
+    changed = False
+    failures = []
+    for label, batch in manifest["batches"].items():
+        if batch.get("status") != "applying":
+            continue
+        problems = _rollback_apply(
+            tdb, tconfig, batch.get("backup") or "", batch.get("sessions") or [])
+        batch["status"] = "rollback-failed" if problems else "failed"
+        batch["error"] = "interrupted apply recovered before a new run"
+        batch["rolled_back"] = not problems
+        batch["rollback_problems"] = problems
+        failures.extend(problems)
+        changed = True
+    if changed:
+        _save_manifest(manifest_path, manifest)
+    if failures:
+        raise Refusal("rollback-failed", "; ".join(failures))
+    return manifest
 
 
 def _insert_row(con, src_row, target_cols, target_uid):
@@ -695,16 +832,16 @@ def _update_row(con, src_row, target_cols, target_uid):
     return values
 
 
-def _merge_session_files(src_config, tgt_config, sid, project_key, action, backup_dir):
+def _merge_session_files(src_config, tgt_config, sid, project_key, action):
     """Copy (insert) or merge (update) the transcript + sidecars. Returns
-    dict with expected line count + hash for verify-after."""
+    dict with expected line count + hash for verify-after. The caller has
+    already snapshotted every affected target file for backup/rollback."""
     src_dir = os.path.join(src_config, "projects", project_key)
     tgt_dir = os.path.join(tgt_config, "projects", project_key)
     os.makedirs(tgt_dir, exist_ok=True)
     src_jsonl = os.path.join(src_dir, sid + ".jsonl")
     tgt_jsonl = os.path.join(tgt_dir, sid + ".jsonl")
     src_lines = _read_lines(src_jsonl)
-    backup_rel = os.path.join(project_key, sid)
 
     if action == "insert":
         merged = src_lines
@@ -721,10 +858,7 @@ def _merge_session_files(src_config, tgt_config, sid, project_key, action, backu
                 elif os.path.isfile(s):
                     _copy_file_atomic(s, t)
     else:
-        # update: back up what we are about to rewrite, then merge.
-        if os.path.isfile(tgt_jsonl):
-            _backup_file(tgt_jsonl, backup_dir, backup_rel + ".jsonl")
-        tgt_lines = _read_lines(tgt_jsonl)
+        tgt_lines = _read_lines(tgt_jsonl) if os.path.isfile(tgt_jsonl) else []
         merged = union_jsonl_lines(tgt_lines, src_lines)
         _write_lines_atomic(tgt_jsonl, merged)
         for name in sorted(os.listdir(src_dir)):
@@ -798,6 +932,7 @@ def chat_apply(payload):
                       "target {0}: no account uid (sign in once inside this "
                       "instance) - refusing to write invisible rows".format(tlabel))
 
+    _recover_interrupted(manifest_path, tdb, tconfig)
     src_by_label = {s.get("label"): s for s in sources}
 
     # ---- plan each requested action against the CURRENT target state ------
@@ -833,6 +968,8 @@ def chat_apply(payload):
         if not key:
             raise Refusal("source-transcript-missing",
                           "session {0} has no transcript in source {1}".format(sid, sname))
+        # Read-before-write: an unreadable source is not an empty transcript.
+        _read_lines(jsonl)
         trow = existing.get(sid)
         if trow is not None:
             deleted = trow.get("deleted_at")
@@ -865,7 +1002,7 @@ def chat_apply(payload):
                            "updated": sum(1 for w in work if w["action"] == "update"),
                            "skipped": len(skipped)}}
 
-    # ---- backup ------------------------------------------------------------
+    # ---- backup + crash-recovery journal ------------------------------------
     backup_dir = os.path.join(backup_root, label)
     n = 1
     while os.path.exists(backup_dir):
@@ -876,118 +1013,144 @@ def chat_apply(payload):
     if os.path.isfile(manifest_path):
         shutil.copy2(manifest_path, os.path.join(backup_dir, os.path.basename(manifest_path)))
 
-    # ---- DB transaction ------------------------------------------------------
+    manifest = _load_manifest(manifest_path)
+    journal_sessions = []
+    for w in work:
+        roots = _backup_session_files(
+            tconfig, w["session_id"], w["project_key"], backup_dir)
+        w["file_roots"] = roots
+        journal_sessions.append({
+            "id": w["session_id"], "action": w["action"],
+            "source": w["source"], "updated_at": w["row"].get("updated_at"),
+            "project_key": w["project_key"], "file_roots": roots,
+        })
+    batch = {
+        "created_at": _now_iso(), "status": "applying", "target": tlabel,
+        "backup": backup_dir, "sessions": journal_sessions,
+    }
+    manifest["batches"][label] = batch
+    _save_manifest(manifest_path, manifest)
+
     inserted, updated = [], []
     expected = []
-    tcon = _connect_rw(tdb)
-    try:
-        tcon.execute("BEGIN IMMEDIATE")
-        tcols = _columns(tcon)
-        for w in work:
-            sid = w["session_id"]
-            if w["action"] == "insert":
-                vals = _insert_row(tcon, w["row"], tcols, tuid)
-                inserted.append(sid)
-            else:
-                vals = _update_row(tcon, w["row"], tcols, tuid)
-                updated.append(sid)
-            expected.append({
-                "session_id": sid,
-                "action": w["action"],
-                "title": vals.get("title"),
-                "updated_at": vals.get("updated_at"),
-                "status": vals.get("status"),
-                "user_id": tuid if w["action"] == "insert" else None,
-                "space_id_null": w["action"] == "insert",
-            })
-        tcon.commit()
-    except Exception:
-        try:
-            tcon.rollback()
-        except sqlite3.Error:
-            pass
-        raise
-    finally:
-        tcon.close()
-
-    # ---- files ---------------------------------------------------------------
-    for w in work:
-        finfo = _merge_session_files(w["source_config"], tconfig, w["session_id"],
-                                     w["project_key"], w["action"], backup_dir)
-        for exp in expected:
-            if exp["session_id"] == w["session_id"]:
-                exp["lines"] = finfo["lines"]
-                exp["hash"] = finfo["hash"]
-
-    # ---- verify-after (re-read; never silent success) --------------------------
-    vcon = _connect_ro(tdb)
     rows_ok, files_ok, problems = 0, 0, []
     try:
-        for exp in expected:
-            sid = exp["session_id"]
-            row = vcon.execute("SELECT * FROM sessions WHERE id = ?", (sid,)).fetchone()
-            if row is None:
-                problems.append("{0}: row missing after write".format(sid))
-                continue
-            d = _row_dict(row)
-            bad = []
-            if d.get("title") != exp["title"]:
-                bad.append("title")
-            if (d.get("updated_at") or 0) != (exp["updated_at"] or 0):
-                bad.append("updated_at")
-            if d.get("status") != exp["status"]:
-                bad.append("status")
-            if exp["user_id"] is not None and d.get("user_id") != exp["user_id"]:
-                bad.append("user_id")
-            if exp["space_id_null"] and d.get("space_id") is not None:
-                bad.append("space_id")
-            if bad:
-                problems.append("{0}: column mismatch {1}".format(sid, ",".join(bad)))
-            else:
-                rows_ok += 1
-            key, jsonl = find_transcript(tconfig, sid)
-            if not key:
-                problems.append("{0}: transcript missing after write".format(sid))
-                continue
-            lines = _read_lines(jsonl)
-            if len(lines) != exp["lines"] or _lines_hash(lines) != exp["hash"]:
-                problems.append("{0}: transcript verify mismatch".format(sid))
-            else:
-                files_ok += 1
-    finally:
-        vcon.close()
+        # ---- DB transaction --------------------------------------------------
+        tcon = _connect_rw(tdb)
+        try:
+            tcon.execute("BEGIN IMMEDIATE")
+            tcols = _columns(tcon)
+            for w in work:
+                sid = w["session_id"]
+                if w["action"] == "insert":
+                    vals = _insert_row(tcon, w["row"], tcols, tuid)
+                    inserted.append(sid)
+                else:
+                    vals = _update_row(tcon, w["row"], tcols, tuid)
+                    updated.append(sid)
+                expected.append({
+                    "session_id": sid, "action": w["action"],
+                    "title": vals.get("title"),
+                    "updated_at": vals.get("updated_at"),
+                    "status": vals.get("status"),
+                    "user_id": tuid if w["action"] == "insert" else None,
+                    "space_id_null": w["action"] == "insert",
+                })
+            tcon.commit()
+        except Exception:
+            try:
+                tcon.rollback()
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            tcon.close()
 
-    if problems:
-        return {"ok": False, "status": "failed", "target": tlabel,
-                "import_id": label, "inserted": inserted, "updated": updated,
-                "skipped": skipped, "backup": backup_dir,
-                "verify": {"rows_checked": len(expected), "rows_ok": rows_ok,
-                           "files_checked": len(expected), "files_ok": files_ok,
-                           "problems": problems},
-                "counts": {"inserted": len(inserted), "updated": len(updated),
-                           "skipped": len(skipped)}}
+        # ---- files -----------------------------------------------------------
+        for w in work:
+            finfo = _merge_session_files(
+                w["source_config"], tconfig, w["session_id"],
+                w["project_key"], w["action"])
+            exp = next(e for e in expected if e["session_id"] == w["session_id"])
+            exp["lines"] = finfo["lines"]
+            exp["hash"] = finfo["hash"]
 
-    # ---- manifest --------------------------------------------------------------
-    manifest = _load_manifest(manifest_path)
-    manifest["batches"][label] = {
-        "created_at": _now_iso(),
-        "status": "ok",
-        "target": tlabel,
-        "backup": backup_dir,
-        "sessions": [
-            {"id": exp["session_id"], "action": exp["action"],
-             "source": next(w["source"] for w in work if w["session_id"] == exp["session_id"]),
-             "updated_at": exp["updated_at"], "lines": exp["lines"],
-             "hash": exp["hash"]}
-            for exp in expected
-        ],
-    }
-    _save_manifest(manifest_path, manifest)
+        # ---- verify-after ----------------------------------------------------
+        vcon = _connect_ro(tdb)
+        try:
+            for exp in expected:
+                sid = exp["session_id"]
+                row = vcon.execute("SELECT * FROM sessions WHERE id = ?", (sid,)).fetchone()
+                if row is None:
+                    problems.append("{0}: row missing after write".format(sid))
+                    continue
+                d = _row_dict(row)
+                bad = []
+                if d.get("title") != exp["title"]:
+                    bad.append("title")
+                if (d.get("updated_at") or 0) != (exp["updated_at"] or 0):
+                    bad.append("updated_at")
+                if d.get("status") != exp["status"]:
+                    bad.append("status")
+                if exp["user_id"] is not None and d.get("user_id") != exp["user_id"]:
+                    bad.append("user_id")
+                if exp["space_id_null"] and d.get("space_id") is not None:
+                    bad.append("space_id")
+                if bad:
+                    problems.append("{0}: column mismatch {1}".format(sid, ",".join(bad)))
+                else:
+                    rows_ok += 1
+                key, jsonl = find_transcript(tconfig, sid)
+                if not key:
+                    problems.append("{0}: transcript missing after write".format(sid))
+                    continue
+                lines = _read_lines(jsonl)
+                if len(lines) != exp["lines"] or _lines_hash(lines) != exp["hash"]:
+                    problems.append("{0}: transcript verify mismatch".format(sid))
+                else:
+                    files_ok += 1
+        finally:
+            vcon.close()
+        if problems:
+            raise RuntimeError("verify-after: " + "; ".join(problems))
+
+        # Terminal success is written only after DB + every file verifies.
+        batch["status"] = "ok"
+        for session in batch["sessions"]:
+            exp = next(e for e in expected if e["session_id"] == session["id"])
+            session["updated_at"] = exp["updated_at"]
+            session["lines"] = exp["lines"]
+            session["hash"] = exp["hash"]
+        _save_manifest(manifest_path, manifest)
+    except Exception as exc:
+        rollback_problems = _rollback_apply(tdb, tconfig, backup_dir, journal_sessions)
+        batch["status"] = "rollback-failed" if rollback_problems else "failed"
+        batch["error"] = str(exc)
+        batch["rolled_back"] = not rollback_problems
+        batch["rollback_problems"] = rollback_problems
+        try:
+            _save_manifest(manifest_path, manifest)
+        except OSError as save_exc:
+            rollback_problems.append("manifest rollback record: {0}".format(save_exc))
+            batch["rolled_back"] = False
+        failure_problems = problems or [str(exc)]
+        return {
+            "ok": False, "status": "failed", "target": tlabel,
+            "import_id": label, "inserted": [], "updated": [],
+            "attempted": {"inserted": inserted, "updated": updated},
+            "skipped": skipped, "backup": backup_dir,
+            "rolled_back": not rollback_problems,
+            "rollback_problems": rollback_problems,
+            "verify": {"rows_checked": len(expected), "rows_ok": rows_ok,
+                       "files_checked": len(expected), "files_ok": files_ok,
+                       "problems": failure_problems},
+            "counts": {"inserted": 0, "updated": 0, "skipped": len(skipped)},
+        }
 
     return {
         "ok": True, "status": "ok", "target": tlabel, "import_id": label,
         "inserted": inserted, "updated": updated, "skipped": skipped,
-        "backup": backup_dir,
+        "backup": backup_dir, "rolled_back": False,
         "verify": {"rows_checked": len(expected), "rows_ok": rows_ok,
                    "files_checked": len(expected), "files_ok": files_ok,
                    "problems": []},

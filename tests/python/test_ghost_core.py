@@ -25,7 +25,7 @@ GHOST_CLI = os.path.join(REPO_ROOT, "src", "python", "ghost_cli.py")
 sys.path.insert(0, os.path.join(REPO_ROOT, "src", "python"))
 
 from ghost import audit, backup, filesweep, identity, json_patch, restore, sqlite_keys, winstore  # noqa: E402
-from ghost import autoclaw2  # noqa: E402
+from ghost import autoclaw2, opencode, workbuddy  # noqa: E402
 
 
 def _b64(payload):
@@ -125,6 +125,31 @@ class SqliteUpdateTests(unittest.TestCase):
             self.db, {"k": "other", "k2": tricky})
         self.assertEqual(result["after"]["k"], "other")
         self.assertEqual(result["after"]["k2"], tricky)
+
+
+class SqliteUriTests(unittest.TestCase):
+    def test_all_read_only_connectors_support_fragment_and_unicode_paths(self):
+        with tempfile.TemporaryDirectory(prefix="ghost-frag#ment%-ü-") as root:
+            db = os.path.join(root, "state#100%.sqlite")
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY)")
+            con.execute("INSERT INTO sessions VALUES ('ok')")
+            con.commit()
+            con.close()
+            connectors = (
+                sqlite_keys._ro_connect,
+                autoclaw2.ro_connect,
+                opencode.ro_connect,
+                workbuddy._connect_ro,
+            )
+            for connect in connectors:
+                with self.subTest(connector=connect.__module__):
+                    con = connect(db)
+                    try:
+                        value = con.execute("SELECT id FROM sessions").fetchone()[0]
+                    finally:
+                        con.close()
+                    self.assertEqual(value, "ok")
 
 
 class DeleteSecretsTests(unittest.TestCase):
@@ -1602,6 +1627,36 @@ class DevinPrepTests(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertIsNone(r["before"])
         self.assertEqual(r["after"], "NEW-ID")
+
+    def test_patch_argv_json_comment_only_key_inserts_active_property(self):
+        path = os.path.join(self.base, "argv.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('{\n  // "crash-reporter-id": "comment-only"\n}')
+        r = winstore.patch_argv_json(path, self.backup_root, "argv.json",
+                                     new_id="NEW-ID")
+        self.assertTrue(r["ok"], r)
+        self.assertIsNone(r["before"])
+        self.assertEqual(r["after"], "NEW-ID")
+        with open(path, encoding="utf-8-sig") as f:
+            raw = f.read()
+        self.assertIn('// "crash-reporter-id": "comment-only"', raw)
+        self.assertIn('\n  "crash-reporter-id": "NEW-ID"\n}', raw)
+
+    def test_patch_argv_json_block_comment_and_trailing_comment(self):
+        path = os.path.join(self.base, "argv.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('{\n  /* "crash-reporter-id": "decoy" */\n'
+                    '  "disable-hardware-acceleration": true // keep\n}')
+        r = winstore.patch_argv_json(path, self.backup_root, "argv.json",
+                                     new_id="NEW-ID")
+        self.assertTrue(r["ok"], r)
+        self.assertIsNone(r["before"])
+        self.assertEqual(r["after"], "NEW-ID")
+        with open(path, encoding="utf-8-sig") as f:
+            raw = f.read()
+        self.assertIn('/* "crash-reporter-id": "decoy" */', raw)
+        self.assertIn('"disable-hardware-acceleration": true,', raw)
+        self.assertIn('// keep', raw)
 
     def test_patch_argv_json_missing_file_is_skip_ok(self):
         r = winstore.patch_argv_json(

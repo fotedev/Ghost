@@ -16,6 +16,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
                                 "src", "python"))
@@ -435,6 +436,105 @@ class WorkBuddyCoreTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.c1, "projects", KEY)))
         self.assertFalse(os.path.exists(os.path.join(self.c1, ".ghost-chat-sync-backups")))
 
+    def test_apply_unreadable_source_refuses_instead_of_writing_empty_chat(self):
+        self.fx.session(self.p, SID_A, updated_at=5000)
+        self.fx.transcript(self.p, SID_A, [_jline(1, "a"), _jline(2, "b")])
+        src_jsonl = os.path.join(self.p, "projects", KEY, SID_A + ".jsonl")
+        real_open = open
+
+        def failing_open(file, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if os.path.abspath(os.fspath(file)) == os.path.abspath(src_jsonl) and "r" in mode:
+                raise OSError("injected transcript read failure")
+            return real_open(file, *args, **kwargs)
+
+        with mock.patch("builtins.open", new=failing_open):
+            with self.assertRaises(Refusal) as ctx:
+                self._apply("c1", self.c1, [{"session_id": SID_A, "source": "Primary"}])
+        self.assertEqual(ctx.exception.code, "file-read-failed")
+        self.assertNotIn(SID_A, self.fx.rows(self.c1))
+        self.assertFalse(os.path.exists(os.path.join(self.c1, "projects", KEY)))
+
+    def test_apply_copy_failure_rolls_back_and_retry_succeeds(self):
+        self.fx.session(self.p, SID_A, updated_at=5000)
+        self.fx.transcript(self.p, SID_A, [_jline(1, "a"), _jline(2, "b")])
+        real_copy = workbuddy._copy_file_atomic
+
+        def failing_copy(src, dst):
+            if dst.endswith(".acp-session.json"):
+                raise OSError("injected sidecar copy failure")
+            return real_copy(src, dst)
+
+        with mock.patch.object(workbuddy, "_copy_file_atomic", new=failing_copy):
+            failed = self._apply("c1", self.c1, [{"session_id": SID_A, "source": "Primary"}],
+                                 label="copy-failure")
+        self.assertFalse(failed["ok"])
+        self.assertTrue(failed["rolled_back"], failed)
+        self.assertNotIn(SID_A, self.fx.rows(self.c1))
+        self.assertFalse(os.path.exists(os.path.join(
+            self.c1, "projects", KEY, SID_A + ".jsonl")))
+
+        retry = self._apply("c1", self.c1, [{"session_id": SID_A, "source": "Primary"}],
+                            label="copy-retry")
+        self.assertTrue(retry["ok"], retry)
+        self.assertEqual(self.fx.text(self.c1, SID_A).count("\n"), 2)
+        self.assertTrue(os.path.isfile(os.path.join(
+            self.c1, "projects", KEY, SID_A + ".acp-session.json")))
+
+    def test_apply_update_backs_up_every_overwritten_sidecar(self):
+        self.fx.session(self.p, SID_A, updated_at=5000)
+        self.fx.transcript(self.p, SID_A, [_jline(1, "a")])
+        self._apply("c1", self.c1, [{"session_id": SID_A, "source": "Primary"}], label="b1")
+        self.fx.session(self.p, SID_A, title="v2", updated_at=6000)
+        self.fx.transcript(self.p, SID_A, [_jline(1, "a"), _jline(2, "b")])
+        acp_rel = SID_A + ".acp-session.json"
+        tool_rel = os.path.join(SID_A, "tool-results", "out.txt")
+        for rel in (acp_rel, tool_rel):
+            path = os.path.join(self.p, "projects", KEY, rel)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("replacement-sidecar-content-that-is-longer")
+
+        res = self._apply("c1", self.c1, [{"session_id": SID_A, "source": "Primary"}], label="b2")
+        self.assertTrue(res["ok"], res)
+        for rel in (acp_rel, tool_rel):
+            backup = os.path.join(res["backup"], "files", KEY, rel)
+            self.assertTrue(os.path.isfile(backup), backup)
+            target = os.path.join(self.c1, "projects", KEY, rel)
+            with open(target, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "replacement-sidecar-content-that-is-longer")
+
+    def test_interrupted_apply_is_rolled_back_before_retry(self):
+        self.fx.session(self.p, SID_A, updated_at=5000)
+        self.fx.transcript(self.p, SID_A, [_jline(1, "a")])
+        with mock.patch.object(workbuddy, "_merge_session_files",
+                               side_effect=KeyboardInterrupt("simulated process stop")):
+            with self.assertRaises(KeyboardInterrupt):
+                self._apply("c1", self.c1, [{"session_id": SID_A, "source": "Primary"}],
+                            label="interrupted")
+        self.assertIn(SID_A, self.fx.rows(self.c1))
+
+        retry = self._apply("c1", self.c1, [{"session_id": SID_A, "source": "Primary"}],
+                            label="after-interruption")
+        self.assertTrue(retry["ok"], retry)
+        with open(os.path.join(self.c1, ".ghost-chat-sync-manifest.json"),
+                  encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        self.assertEqual(manifest["batches"]["interrupted"]["status"], "failed")
+        self.assertTrue(manifest["batches"]["interrupted"]["rolled_back"])
+        self.assertEqual(self.fx.text(self.c1, SID_A).count("\n"), 1)
+
+    def test_invalid_manifest_refuses_before_mutation(self):
+        self.fx.session(self.p, SID_A, updated_at=5000)
+        self.fx.transcript(self.p, SID_A, [_jline(1, "a")])
+        with open(os.path.join(self.c1, ".ghost-chat-sync-manifest.json"),
+                  "w", encoding="utf-8") as fh:
+            fh.write("{not-json")
+        with self.assertRaises(Refusal) as ctx:
+            self._apply("c1", self.c1, [{"session_id": SID_A, "source": "Primary"}])
+        self.assertEqual(ctx.exception.code, "manifest-invalid")
+        self.assertNotIn(SID_A, self.fx.rows(self.c1))
+        self.assertFalse(os.path.exists(os.path.join(self.c1, "projects", KEY)))
+
     def test_apply_refusals(self):
         self.fx.session(self.p, SID_A, updated_at=5000)
         self.fx.transcript(self.p, SID_A, [_jline(1, "a")])
@@ -533,6 +633,19 @@ class WorkBuddyCoreTests(unittest.TestCase):
         row = self.fx.rows(self.c1)[SID_A]
         self.assertEqual(row["title"], "new")
         self.assertEqual(row["user_id"], UID_C1)
+
+    def test_rollback_with_missing_backup_preserves_current_state(self):
+        self.fx.session(self.c1, SID_A, title="keep", uid=UID_C1, updated_at=1000)
+        self.fx.transcript(self.c1, SID_A, [_jline(1, "keep")])
+        before = self.fx.text(self.c1, SID_A)
+        problems = workbuddy._rollback_apply(
+            os.path.join(self.c1, "workbuddy.db"), self.c1,
+            os.path.join(self.tmp, "missing-backup"),
+            [{"id": SID_A, "project_key": KEY, "file_roots": [KEY]}])
+        self.assertTrue(problems)
+        self.assertIn("rollback backup missing", problems[0])
+        self.assertEqual(self.fx.rows(self.c1)[SID_A]["title"], "keep")
+        self.assertEqual(self.fx.text(self.c1, SID_A), before)
 
 
 class ReclaimTests(unittest.TestCase):

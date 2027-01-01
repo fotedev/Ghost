@@ -250,15 +250,16 @@ console.log(JSON.stringify({
             $v.relaunchName | Should -Be 'AutoClaw2 Blue'
             $v.winTitle | Should -Be 'AutoClaw2 Blue'
         } finally {
-            Remove-Item Env:ZWORK_AUMID -ErrorAction SilentlyContinue
-            Remove-Item Env:ZWORK_CLONE_ICON -ErrorAction SilentlyContinue
-            Remove-Item Env:ZWORK_RELAUNCH_COMMAND,Env:ZWORK_RELAUNCH_NAME -ErrorAction SilentlyContinue
+            $env:ZWORK_AUMID = $null
+            $env:ZWORK_CLONE_ICON = $null
+            $env:ZWORK_RELAUNCH_COMMAND = $null
+            $env:ZWORK_RELAUNCH_NAME = $null
         }
 
         # Stock launch: no env = byte-for-byte stock behaviour (tray keeps the
         # app's own trayTemplate.png).
-        Remove-Item Env:ZWORK_AUMID -ErrorAction SilentlyContinue
-        Remove-Item Env:ZWORK_CLONE_ICON -ErrorAction SilentlyContinue
+        $env:ZWORK_AUMID = $null
+        $env:ZWORK_CLONE_ICON = $null
         $out2 = & $node $driver $fixture 2>&1
         $LASTEXITCODE | Should -Be 0 -Because "stock run must succeed: $($out2 -join ' | ')"
         $v2 = (@($out2) | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json

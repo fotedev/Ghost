@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from ghost import sqlite_ro_uri
 from ghost.autoclaw2_chat_lock import chat_writer
 
 STDIO_PREFIX = "stdio+v1:"
@@ -265,7 +266,7 @@ def resolve_profile(name, require_account=False, account_hint=None, for_chat=Fal
 # sqlite helpers
 
 def _uri(path):
-    return "file:" + path.replace("\\", "/") + "?mode=ro"
+    return sqlite_ro_uri(path)
 
 
 def ro_connect(path):

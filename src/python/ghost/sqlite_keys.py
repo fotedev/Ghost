@@ -18,7 +18,8 @@ import json
 import re
 import sqlite3
 import time
-from urllib.parse import quote
+
+from ghost import sqlite_ro_uri
 
 _TABLE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -57,8 +58,7 @@ def _ro_connect(path):
     scheme (a profile dir like "C:\\Users\\My Name\\..." would otherwise be
     cut off at the space and the verify re-open would target the wrong
     path)."""
-    uri = "file:" + quote(path.replace("\\", "/"), safe="/:") + "?mode=ro"
-    return sqlite3.connect(uri, uri=True, timeout=10)
+    return sqlite3.connect(sqlite_ro_uri(path), uri=True, timeout=10)
 
 
 def sqlite_update(db_path, updates, table="ItemTable"):

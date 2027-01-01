@@ -953,9 +953,12 @@ sidebar's visible-rows filter), an update refreshes metadata from a newer
 source and union-merges the JSONL by timestamp, and target tombstones are
 respected. Running targets are SKIPPED + WARN unless `-AllowRunning` — the
 app keeps its chat list in memory, so synced chats show after a restart.
-Every apply takes a WAL-safe backup + one transaction + verify-after, with
-manifest/audit under `<config>\.ghost-chat-sync-*`; `-Revert -ImportId`
-keeps rows modified since the import. All SQL lives in the Python core
+Every apply takes a WAL-safe DB backup plus a complete per-session
+transcript/sidecar backup, journals `applying`, uses one DB transaction +
+verify-after, and automatically restores DB/files on failure (an
+interrupted batch is recovered before the next apply). Manifest/audit live
+under `<config>\.ghost-chat-sync-*`; `-Revert -ImportId` keeps rows
+modified since the import. All SQL lives in the Python core
 (`src\python\ghost\workbuddy.py`: `wb-chat-inventory`, `wb-chat-plan`,
 `wb-chat-signature`, `wb-chat-apply`, `wb-chat-revert`). The resident
 watcher polls the signature every 30s and applies on change (log at
