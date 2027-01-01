@@ -8,8 +8,10 @@ or via the CI workflow's python-core job.
 """
 
 import base64
+import errno
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -23,6 +25,7 @@ GHOST_CLI = os.path.join(REPO_ROOT, "src", "python", "ghost_cli.py")
 sys.path.insert(0, os.path.join(REPO_ROOT, "src", "python"))
 
 from ghost import audit, backup, filesweep, identity, json_patch, restore, sqlite_keys, winstore  # noqa: E402
+from ghost import autoclaw2  # noqa: E402
 
 
 def _b64(payload):
@@ -1216,6 +1219,125 @@ class BackupToTimestampedDirTests(unittest.TestCase):
             os.path.join(self.backup_root, "state.vscdb")))
 
 
+class BackupLongPathTests(unittest.TestCase):
+    """The 2026-12-03 AutoClaw2 Primary incident: Get-PathBackupLabel embeds
+    the source's FULL path in the label, so backup destinations reach about
+    twice the source depth. The Primary's
+    accounts/<64hex>/runtime/model-connection-command-claims.enc destinations
+    landed at 261 chars and -- with LongPathsEnabled=0 -- every copy attempt
+    failed with "[WinError 3] The system cannot find the path specified"
+    (the MAX_PATH cliff misreporting as a missing path), 6 retries each,
+    reported as "locked" and surfaced as six "backup FAILED - proceeding
+    WITHOUT backup" warnings. The fix writes through the \\\\?\\ extended-length
+    prefix at every Win32 boundary (any length works, PS 5.1 + .NET accept
+    it, live-verified); the report keeps the CLEAN destination for manifests
+    and restore scripts, and restore.py resolves the prefix back at restore
+    time."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        base = self._tmp.name
+        self.src_file = os.path.join(base, "claims.enc")
+        with open(self.src_file, "wb") as f:
+            f.write(b"claims-payload" * 8)
+        self.src_dir = os.path.join(base, "partition")
+        os.makedirs(self.src_dir)
+        with open(os.path.join(self.src_dir, "Preferences"), "w",
+                  encoding="utf-8") as f:
+            f.write('{"os_crypt": {}}')
+        # Deep backup root: root + "/" + label exceeds MAX_PATH on every
+        # platform regardless of where tempfile puts the base.
+        self.backup_root = os.path.join(base, "d" * 120)
+
+    def tearDown(self):
+        # Depth-first delete with the \?\ prefix re-applied at EVERY level:
+        # shutil.rmtree over the (short) backup root walks its children with
+        # raw joins, hits the MAX_PATH cliff at depth and leaves the deep
+        # files behind (WinError 145 "directory is not empty" -- observed).
+        self._force_cleanup(self.backup_root)
+        self._tmp.cleanup()
+
+    def _force_cleanup(self, path):
+        prefixed = backup._long_path(path)
+        if not os.path.exists(prefixed):
+            return
+        if os.path.isfile(prefixed) or os.path.islink(prefixed):
+            os.remove(prefixed)
+            return
+        for entry in os.listdir(prefixed):
+            self._force_cleanup(os.path.join(path, entry))
+        os.rmdir(prefixed)
+
+    def _long_label(self):
+        return os.path.join(
+            "paths", "C", "Users", "FOTE", "AppData", "Roaming",
+            "AutoClaw-oversea-official", "accounts", "e" * 64, "runtime",
+            "model-connection-command-claims.enc")
+
+    def test_destination_over_max_path_still_backs_up(self):
+        label = self._long_label()
+        dest = os.path.join(self.backup_root, label)
+        self.assertGreater(len(dest), 260)
+        r = backup.backup_to_timestamped_dir(
+            self.src_file, self.backup_root, label)
+        self.assertTrue(r["ok"], r)
+        self.assertIsNone(r["error"])
+        # The manifest keeps the CLEAN (un-prefixed) destination.
+        self.assertEqual(r["destination"], dest)
+        self.assertNotIn("\\\\?\\", r["destination"])
+        with open(backup._long_path(dest), "rb") as f:
+            self.assertEqual(f.read(), b"claims-payload" * 8)
+
+    def test_tree_destination_over_max_path_still_backs_up(self):
+        label = os.path.join(
+            os.path.dirname(self._long_label()), "partition-store")
+        dest = os.path.join(self.backup_root, label)
+        self.assertGreater(len(dest), 260)
+        r = backup.backup_to_timestamped_dir(
+            self.src_dir, self.backup_root, label)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(
+            backup._tree_stats(dest), backup._tree_stats(self.src_dir))
+
+    def test_long_path_uniquify_suffix_still_works(self):
+        label = self._long_label()
+        first = backup.backup_to_timestamped_dir(
+            self.src_file, self.backup_root, label)
+        second = backup.backup_to_timestamped_dir(
+            self.src_file, self.backup_root, label)
+        self.assertTrue(first["ok"], first)
+        self.assertTrue(second["ok"], second)
+        self.assertEqual(second["destination"],
+                         first["destination"] + "-2")
+
+    def test_long_path_helper_shape(self):
+        if os.name != "nt":
+            self.skipTest("Windows-only path semantics")
+        deep = "C:\\" + "x" * 300
+        self.assertTrue(backup._long_path(deep).startswith("\\\\?\\"))
+        self.assertEqual(backup._long_path("\\\\?\\" + deep), "\\\\?\\" + deep)
+        self.assertEqual(backup._long_path("C:\\short\\path"),
+                         "C:\\short\\path")
+        self.assertEqual(backup._long_path("relative\\path"),
+                         "relative\\path")
+        self.assertEqual(backup._long_path(""), "")
+
+    def test_classify_oserror(self):
+        def _with(**attrs):
+            exc = OSError("synthetic")
+            for key, value in attrs.items():
+                setattr(exc, key, value)
+            return exc
+
+        self.assertEqual(
+            backup._classify_oserror(_with(errno=errno.ENAMETOOLONG)),
+            "path-length")
+        if os.name == "nt":
+            self.assertEqual(
+                backup._classify_oserror(_with(winerror=206)), "path-length")
+        self.assertEqual(backup._classify_oserror(_with()), "locked")
+
+
 class FilesweepTests(unittest.TestCase):
     """ghost.filesweep — ports of the cursor file-identity helpers."""
 
@@ -1567,6 +1689,65 @@ class RemoveJsonKeysPrefixTests(unittest.TestCase):
                                       prefixes=["iCubeAuthInfo://"])
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["removed_prefixes"], {"iCubeAuthInfo://": 0})
+
+
+class TestAutoClaw2BackupRetention(unittest.TestCase):
+    """_prune_backups keeps the newest complete dirs, protects the new one,
+    and never fails on incomplete/locked entries."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="ac2-backup-retention-")
+        self.root = os.path.join(self.base, autoclaw2.BACKUP_DIR_NAME)
+        os.makedirs(self.root, exist_ok=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.base, ignore_errors=True)
+
+    def _mk(self, name, complete=True):
+        d = os.path.join(self.root, name)
+        os.makedirs(d, exist_ok=True)
+        if complete:
+            with open(os.path.join(d, "runtime.sqlite"), "wb") as f:
+                f.write(b"x")
+        return d
+
+    def test_retention_limit_parses_env(self):
+        old = os.environ.get("GHOST_AC2_BACKUP_RETENTION")
+        try:
+            os.environ["GHOST_AC2_BACKUP_RETENTION"] = "3"
+            self.assertEqual(autoclaw2._backup_retention_limit(), 3)
+            os.environ["GHOST_AC2_BACKUP_RETENTION"] = "0"
+            self.assertEqual(autoclaw2._backup_retention_limit(), 0)
+            os.environ["GHOST_AC2_BACKUP_RETENTION"] = "bogus"
+            self.assertEqual(autoclaw2._backup_retention_limit(), 0)
+        finally:
+            if old is None:
+                os.environ.pop("GHOST_AC2_BACKUP_RETENTION", None)
+            else:
+                os.environ["GHOST_AC2_BACKUP_RETENTION"] = old
+
+    def test_prune_keeps_newest_complete_and_protected(self):
+        dirs = []
+        for i in range(5):
+            d = self._mk("2026121%d-000000-mcp-sync" % i)
+            os.utime(d, (1000 + i, 1000 + i))
+            dirs.append(d)
+        protected = dirs[0]  # oldest, but protected - must still survive
+        r = autoclaw2._prune_backups(self.base, 3, protected)
+        self.assertTrue(os.path.isdir(protected))
+        self.assertEqual(r["pruned"], 2)
+        left = sorted(os.listdir(self.root))
+        self.assertEqual(len(left), 3)
+
+    def test_incomplete_backups_pruned_first(self):
+        good = self._mk("good", complete=True)
+        bad = self._mk("bad", complete=False)
+        os.utime(good, (9999, 9999))
+        os.utime(bad, (1, 1))
+        r = autoclaw2._prune_backups(self.base, 1, good)
+        self.assertFalse(os.path.exists(bad))
+        self.assertTrue(os.path.exists(good))
+        self.assertEqual(r["pruned"], 1)
 
 
 if __name__ == "__main__":

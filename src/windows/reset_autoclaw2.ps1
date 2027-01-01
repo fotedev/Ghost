@@ -174,6 +174,20 @@ function Invoke-GhostCore {
     Set-GhostConsoleUtf8
     $output = & $pythonCommand $cli @CliArgs
     if ($LASTEXITCODE -ne 0) {
+        # The core prints its JSON report even on a failing exit (exit 1),
+        # and the report carries error + detail (e.g. "path-length" plus the
+        # real WinError line). 2026-12-03 live case: the AutoClaw2 Primary
+        # backup failures were WinError 3 = backup destination beyond
+        # MAX_PATH (LongPathsEnabled=0), and the console showed no reason
+        # because this branch discarded the report outright. Surface one
+        # reason line, then keep the $null-return contract.
+        try {
+            $failedReport = ($output -join "`n") | ConvertFrom-Json
+            if ($failedReport -and ($failedReport.PSObject.Properties['error'] -or $failedReport.PSObject.Properties['detail'])) {
+                Write-Host ("    [WARN] core reported: {0} -- {1}" -f $failedReport.error, $failedReport.detail) -ForegroundColor Yellow
+            }
+        }
+        catch { }
         return $null
     }
     try {
