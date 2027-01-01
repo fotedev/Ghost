@@ -154,6 +154,40 @@ $script:GhostSuites = @{
             @{ Key = 'c5'; Color = 'Orange'; CopyExe = ''; CloneHomeRel = 'CodexClonesHome\c5'; Markers = @(); LightWorker = $true }
         )
     }
+    # workbuddy (2026-12-26): Tencent WorkBuddy AI desktop - Electron with
+    # NATIVE env isolation (WORKBUDDY_CONFIG_DIR + WORKBUDDY_USER_DATA_DIR +
+    # WORKBUDDY_INSTANCE_NUMBER, mined from the installed 5.13.4 app.asar -
+    # docs/WORKBUDDY_CLONES_SPEC.md). Children carry
+    # --user-data-dir=<clone>\.workbuddy-ai\app so subtree markers classify
+    # deterministically; the Electron lockfile
+    # (<configDir>\app\lockfile) is the passive held-probe. Window titles are
+    # app-driven: Primary "WorkBuddy AI", clone cN "WorkBuddy AI [N+1]"
+    # (instance numbers 2..6) - the TitleMap keys below. Per-color exe
+    # copies (WorkBuddyAI-<Color>.exe, launcher step [2b/4]) give the
+    # definitive exe-copy signal; NO light workers. Patchless profile
+    # isolation remains (the copy only changes the exe IMAGE identity).
+    'workbuddy' = @{
+        DisplayName    = 'WorkBuddy'
+        WmiFamily      = "Name LIKE 'WorkBuddyAI%'"
+        ProcFamily     = 'WorkBuddyAI*'
+        ExePrefix      = 'WorkBuddy AI'
+        PrimaryLock    = (Join-Path $env:USERPROFILE '.workbuddy-ai\app\lockfile')
+        CloneLockProbe = { param($cloneHome) Join-Path $cloneHome '.workbuddy-ai\app\lockfile' }
+        TitleMap       = @{ 'c1' = 'WorkBuddy AI [2]'; 'c2' = 'WorkBuddy AI [3]'; 'c3' = 'WorkBuddy AI [4]'; 'c4' = 'WorkBuddy AI [5]'; 'c5' = 'WorkBuddy AI [6]' }
+        # 2026-12-30 live incident: Primary launched from a per-color exe copy
+        # (WorkBuddyAI-Green.exe) was classified c3 by the exe-copy-first rule
+        # and stamped with a clone AUMID. The launcher ALWAYS titles clone
+        # windows "WorkBuddy AI [N]" (WORKBUDDY_INSTANCE_NUMBER), so the bare
+        # Primary title is authoritative for this suite.
+        PrimaryTitle   = 'WorkBuddy AI'
+        Instances      = @(
+            @{ Key = 'c1'; Color = 'Blue';   CopyExe = 'WorkBuddyAI-Blue.exe'; CloneHomeRel = 'WorkBuddyClonesHome\c1'; Markers = @('*WorkBuddyClonesHome\c1\.workbuddy-ai*'); LightWorker = $false },
+            @{ Key = 'c2'; Color = 'Yellow'; CopyExe = 'WorkBuddyAI-Yellow.exe'; CloneHomeRel = 'WorkBuddyClonesHome\c2'; Markers = @('*WorkBuddyClonesHome\c2\.workbuddy-ai*'); LightWorker = $false },
+            @{ Key = 'c3'; Color = 'Green';  CopyExe = 'WorkBuddyAI-Green.exe'; CloneHomeRel = 'WorkBuddyClonesHome\c3'; Markers = @('*WorkBuddyClonesHome\c3\.workbuddy-ai*'); LightWorker = $false },
+            @{ Key = 'c4'; Color = 'Red';    CopyExe = 'WorkBuddyAI-Red.exe'; CloneHomeRel = 'WorkBuddyClonesHome\c4'; Markers = @('*WorkBuddyClonesHome\c4\.workbuddy-ai*'); LightWorker = $false },
+            @{ Key = 'c5'; Color = 'Orange'; CopyExe = 'WorkBuddyAI-Orange.exe'; CloneHomeRel = 'WorkBuddyClonesHome\c5'; Markers = @('*WorkBuddyClonesHome\c5\.workbuddy-ai*'); LightWorker = $false }
+        )
+    }
 }
 
 # --- shared probe helpers ----------------------------------------------------------
@@ -337,7 +371,7 @@ function Get-GhostSuiteInstanceState {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
-        [ValidateSet('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex')]
+        [ValidateSet('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex', 'workbuddy')]
         [string]$Suite,
         [object[]]$Procs,
         [object[]]$Windows,
@@ -396,20 +430,25 @@ function Get-GhostSuiteInstanceState {
         $note = ''
 
         # 1) strongest: a main running FROM the clone's exe copy IS that clone
-        $copyMains = @($mains | Where-Object { $_.Name -ieq $inst.CopyExe })
-        if ($copyMains.Count -gt 0) {
-            $pids = @($copyMains | ForEach-Object { [int]$_.ProcessId })
-            $signal = 'exe copy'
-        } else {
-            # any family process carrying the copy exe on its command line
-            # (helper-level copy evidence - still the clone's own processes)
-            $copyCarriers = @($Procs | Where-Object {
-                $c = [string]$_.CommandLine
-                $c -and ($c -match ('(?i)' + [regex]::Escape($inst.CopyExe)))
-            })
-            if ($copyCarriers.Count -gt 0) {
-                $pids = @($copyCarriers | ForEach-Object { [int]$_.ProcessId })
+        #    (suites without exe copies - CopyExe='' - skip BOTH branches: an
+        #    empty regex Escape matches every command line, which would claim
+        #    every process as a copy carrier - caught live on workbuddy)
+        if ($inst.CopyExe) {
+            $copyMains = @($mains | Where-Object { $_.Name -ieq $inst.CopyExe })
+            if ($copyMains.Count -gt 0) {
+                $pids = @($copyMains | ForEach-Object { [int]$_.ProcessId })
                 $signal = 'exe copy'
+            } else {
+                # any family process carrying the copy exe on its command line
+                # (helper-level copy evidence - still the clone's own processes)
+                $copyCarriers = @($Procs | Where-Object {
+                    $c = [string]$_.CommandLine
+                    $c -and ($c -match ('(?i)' + [regex]::Escape($inst.CopyExe)))
+                })
+                if ($copyCarriers.Count -gt 0) {
+                    $pids = @($copyCarriers | ForEach-Object { [int]$_.ProcessId })
+                    $signal = 'exe copy'
+                }
             }
         }
 
@@ -564,7 +603,7 @@ function Get-GhostSuiteWindowClassification {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
-        [ValidateSet('zcode', 'autoclaw2', 'cline', 'opencode')]
+        [ValidateSet('zcode', 'autoclaw2', 'cline', 'opencode', 'workbuddy')]
         [string]$Suite,
         [object[]]$Procs,
         [object[]]$Windows
@@ -637,6 +676,25 @@ function Get-GhostSuiteWindowClassification {
             }
             $inst = $null
             $signal = ''
+            # Primary-title guard (2026-12-30 live incident, see the suite
+            # entry's PrimaryTitle note): a window with the bare Primary title
+            # can never be a clone's real window - the bare title wins over
+            # the exe-copy signal, and a copy-exe root is called out in the
+            # note for the user.
+            if ($sd.PrimaryTitle -and $row.MainWindowTitle -eq $sd.PrimaryTitle) {
+                $row.Instance = 'Primary'
+                $row.Signal = 'bare main'
+                if ($map.ContainsKey($root)) {
+                    foreach ($cand in $sd.Instances) {
+                        if ($cand.CopyExe -and ($map[$root].Cmdline -match ('(?i)' + [regex]::Escape($cand.CopyExe)))) {
+                            $row.Note = ('root launched from {0} - relaunch Primary from the stock WorkBuddyAI-app.exe or stub' -f $cand.CopyExe)
+                            break
+                        }
+                    }
+                }
+                $rows += $row
+                continue
+            }
             # Copy-exe identity FIRST (2026-11-11): a root whose command line
             # is the clone's per-color exe copy IS that clone - deterministic
             # even mid-splash, before any child exists to carry markers.

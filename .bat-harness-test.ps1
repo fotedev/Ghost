@@ -19,10 +19,11 @@ New-Item -ItemType Directory -Path $work | Out-Null
 # --- build the test copy -------------------------------------------------------
 $src = [System.IO.File]::ReadAllText("$repo\GHOST.bat")
 $count = ([regex]::Matches($src, [regex]::Escape('set /p choice=%PROMPT_TEXT%'))).Count
-# Floor 7 = main + the seven hand-written submenus; generated clone suites
-# (tools\new_clone_suite.ps1) add one prompt per new submenu and the global
-# rewrite below covers every occurrence, so the check guards the floor only.
-if ($count -lt 8) { throw "expected at least 8 set /p sites in GHOST.bat (main + 7 submenus), found $count" }
+# Floor 9 = main + the eight hand-written submenus (including WorkBuddy);
+# generated clone suites (tools\new_clone_suite.ps1) add one prompt per new
+# submenu and the global rewrite below covers every occurrence, so the check
+# guards the floor only.
+if ($count -lt 9) { throw "expected at least 9 set /p sites in GHOST.bat (main + 8 submenus), found $count" }
 $copy = $src.Replace('set /p choice=%PROMPT_TEXT%', 'call :TestNextInput choice')
 # The REAL GHOST.bat self-normalizes its working directory via
 # `cd /d "%~dp0"` (line 5 - it lives in the repo root, and every dispatched
@@ -89,8 +90,8 @@ $failures = @()
 # S0) static guard: every submenu renders its ids strictly ascending 1..N with
 #     a trailing [0] Back row (renumber discipline 2026-10-29 - future rows are
 #     added in display order, never a higher id out of sequence).
-$menuBlocks = [regex]::Matches($src, '(?ms)^:(RESETS|ZCODE|MAINT|AUTOCLAW|CLINE|OPENCODE|TERMINAL)\r?$.*?(?=^:(?:RESETS|ZCODE|MAINT|AUTOCLAW|CLINE|OPENCODE|TERMINAL|UnknownTask)\r?$)')
-if ($menuBlocks.Count -ne 7) { $failures += "S0: expected 7 submenu blocks in GHOST.bat, found $($menuBlocks.Count)" }
+$menuBlocks = [regex]::Matches($src, '(?ms)^:(RESETS|ZCODE|MAINT|AUTOCLAW|CLINE|OPENCODE|TERMINAL|WORKBUDDY)\r?$.*?(?=^:(?:RESETS|ZCODE|MAINT|AUTOCLAW|CLINE|OPENCODE|TERMINAL|WORKBUDDY|UnknownTask)\r?$)')
+if ($menuBlocks.Count -ne 8) { $failures += "S0: expected 8 submenu blocks in GHOST.bat, found $($menuBlocks.Count)" }
 foreach ($block in $menuBlocks) {
     $name = $block.Groups[1].Value
     $ids = @([regex]::Matches($block.Value, 'call :Opt (\d+)') | ForEach-Object { [int]$_.Groups[1].Value })
@@ -134,22 +135,22 @@ $out = Invoke-Scenario 'C_space_submenu' @('2', ' ', '0', '0')
 if ($out -match 'Unknown task')            { $failures += 'C: Unknown task on tokenless submenu input' }
 if ($out -notmatch 'ZCode Multi-Instance') { $failures += 'C: ZCode submenu not shown' }
 
-# D) invalid main-menu id -> exactly one legit Unknown task "150"
+# D) invalid main-menu id -> exactly one legit Unknown task "200"
 #    MAINTENANCE RULE: the probe id must stay UNASSIGNED - a main-menu id
 #    dispatches :DispatchOne DIRECTLY, so when the probe id becomes a real
 #    gid the scenario EXECUTES that row instead of printing Unknown (110
 #    silently ran the OpenCode sync row once, 2026-11-17). Bump the probe
-#    id whenever the dispatched gid lands (109 -> 110 -> 150).
-$out = Invoke-Scenario 'D_invalid_main' @('150', '0')
-$hits = ([regex]::Matches($out, 'Unknown task "150"')).Count
+#    id whenever the dispatched gid lands (109 -> 110 -> 150 -> 200).
+$out = Invoke-Scenario 'D_invalid_main' @('200', '0')
+$hits = ([regex]::Matches($out, 'Unknown task "200"')).Count
 if ($hits -ne 1)                           { $failures += "D: expected 1 legit Unknown task, got $hits" }
 
-# E) main sub-path "2 150" -> chain reaches ZCodeOne, exactly one legit
+# E) main sub-path "2 200" -> chain reaches ZCodeOne, exactly one legit
 #    Unknown task, and the PENDING_CHAIN literal never appears
-#    (150 is unknown to the ZCode RESOLVER - submenu-local ids cap far below
+#    (200 is unknown to the ZCode RESOLVER - submenu-local ids cap far below
 #    it, so this stays invalid no matter how many gids land)
-$out = Invoke-Scenario 'E_subpath_chain' @('2 150', '0', '0')
-$hits = ([regex]::Matches($out, 'Unknown task "150"')).Count
+$out = Invoke-Scenario 'E_subpath_chain' @('2 200', '0', '0')
+$hits = ([regex]::Matches($out, 'Unknown task "200"')).Count
 if ($hits -ne 1)                           { $failures += "E: expected 1 Unknown task from chain, got $hits" }
 if ($out -match '%PENDING_CHAIN%')         { $failures += 'E: literal %PENDING_CHAIN% leaked' }
 if ($out -notmatch 'ZCode Multi-Instance') { $failures += 'E: ZCode submenu not reached via sub-path' }

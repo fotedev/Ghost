@@ -67,6 +67,13 @@ import {
   rebuildAsar,
   verifyRebuild,
 } from "./asar_surgery.mjs";
+// Phase 1 (Issue 4, docs/GHOST_ENHANCEMENTS_PLAN.md): the bidi anchor + snippet
+// moved to the shared unit tools/rtl_universal_injector.mjs. zcodeBidiProfile
+// is byte-identical to the engine v7 constants this file used to carry, and
+// genericFallback stays FALSE on this profile so engine v9 behavior is
+// unchanged (the generic exposeInMainWorld fallback is a standalone-driver
+// feature only).
+import { zcodeBidiProfile, makeBidiPatch } from "./rtl_universal_injector.mjs";
 
 const ENGINE_VERSION = 9;
 const sourceAsar = process.argv[2];
@@ -87,48 +94,8 @@ const TITLE_ARG = ',"--zcode-title="+(process.env.ZCODE_INSTANCE_NAME||"")';
 // Engine v7: exact tail preload-blue writes for the __ZCODE_TITLE__ exposure.
 // preload-bidi appends right after it, so the anchor exists on pristine trees
 // (patches chain within a file) and on v6 trees alike.
-const BIDI_ANCHOR =
-  /exposeInMainWorld\("__ZCODE_TITLE__",\(process\.argv\.find\(a=>a\.startsWith\("--zcode-title="\)\)\|\|""\)\.slice\(14\)\)/g;
-// Snippet appended to the preload bundle (comma-expression continuation of the
-// exposure chain - never a statement). Runs the bidi algorithm per chat text
-// block: CSS plaintext gives per-paragraph/per-line direction; the Mutation-
-// Observer stamps dir="auto" so text-align follows the detected direction too.
-// Code blocks are explicitly forced back to LTR because unicode-bidi inherits
-// into nested pre/code inside lists/blockquotes. Opt out: ZCODE_BIDI_OFF=1.
-const BIDI_APPEND = `,(() => {
-  if (process.env.ZCODE_BIDI_OFF === "1") return;
-  const sel = '[data-row-id] [data-conversation-selectable="true"] p,[data-streamdown="list-item"],[data-streamdown^="heading-"],[data-streamdown="blockquote"],[data-streamdown="table-cell"],[data-streamdown="table-header-cell"],[data-v4-user-input-collapsible-content="true"],[data-testid="v4-composer-input"]';
-  const css = sel + '{unicode-bidi:plaintext;text-align:start}' +
-    ',[data-streamdown^="code-block"],[data-streamdown^="code-block"] *,[data-streamdown^="mermaid"],[data-streamdown^="mermaid"] *,[data-language],[data-language] *,pre,code,kbd,samp{unicode-bidi:isolate;direction:ltr}';
-  const inject = () => {
-    if (document.getElementById("zcode-bidi-auto-style")) return;
-    const el = document.createElement("style");
-    el.id = "zcode-bidi-auto-style";
-    el.textContent = css;
-    (document.head || document.documentElement).appendChild(el);
-  };
-  const stamp = (root) => {
-    if (!root || root.nodeType !== 1) return;
-    const list = root.matches && root.matches(sel) ? [root] : [];
-    if (root.querySelectorAll) for (const el of root.querySelectorAll(sel)) list.push(el);
-    for (const el of list) {
-      if (el.hasAttribute("dir") || (el.closest && el.closest("[data-language]"))) continue;
-      el.setAttribute("dir", "auto");
-    }
-  };
-  let started = false;
-  const start = () => {
-    if (started) return;
-    started = true;
-    inject();
-    stamp(document.body);
-    new MutationObserver((muts) => {
-      for (const m of muts) for (const n of m.addedNodes) stamp(n);
-    }).observe(document.documentElement, { childList: true, subtree: true });
-  };
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
-  else start();
-})()`;
+// (v7 anchor + snippet now live in tools/rtl_universal_injector.mjs as
+// zcodeBidiProfile - see the import note above.)
 
 // Wrap the argument of `<receiver>.setAppUserModelId(` in extra parens plus the
 // AUMID suffix expression. Paren matcher skips string literals.
@@ -304,21 +271,11 @@ const PATCHES = [
       return { src: src.slice(0, start) + addition + src.slice(q + 3), count: 1 };
     },
   },
-  {
-    name: "preload-bidi",
-    min: 1,
-    apply: (src) => {
-      // Idempotence before the regex (same reason as preload-blue): this patch
-      // appends after the matched call, so the anchor still matches a v7 file.
-      if (src.includes("zcode-bidi-auto-style")) return { src, count: -1 };
-      let count = 0;
-      const out = src.replace(BIDI_ANCHOR, (m) => {
-        count++;
-        return m + BIDI_APPEND;
-      });
-      return { src: out, count };
-    },
-  },
+  // preload-bidi (engine v7) now comes from the shared unit:
+  // makeBidiPatch(zcodeBidiProfile) returns { name: "preload-bidi", min: 1,
+  // apply } with the byte-identical anchor + snippet and the same idempotence
+  // (style-id probe -> count -1, same reason as preload-blue).
+  makeBidiPatch(zcodeBidiProfile),
   {
     name: "splash-html",
     min: 2, // identity script (class + window title + accent var) + CSS rule

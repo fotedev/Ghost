@@ -99,10 +99,15 @@ param(
 
     [switch]$Quiet,
 
-    [switch]$RestoreBackup
+    [switch]$RestoreBackup,
+
+    # Max sync backups to keep per profile (newest complete set). 0 = unlimited.
+    # Passed to the Python core via env so it prunes after each new backup.
+    [ValidateRange(0, 1000)][int]$Retention = 0
 )
 
 $ErrorActionPreference = 'Stop'
+$env:GHOST_AC2_BACKUP_RETENTION = "$Retention"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $script:Failed = $false
 

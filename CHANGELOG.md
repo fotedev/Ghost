@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to GHOST are documented here. Versions are Git tags
 (`vX.Y.Z`); script filenames are unversioned.
@@ -7,7 +7,124 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Sync, profile-pool, updater and parser hardening (2027-01-01)** — WorkBuddy
+  chat apply now refuses unreadable transcripts instead of treating them as
+  empty, snapshots every affected transcript/sidecar, journals `applying`, and
+  rolls back DB + files after exceptions, verification failures or interrupted
+  batches. CodeBuddy profile selection uses mutex-owned `CreateNew` locks with
+  owner-checked cleanup and a real concurrent-worker regression test. Shared
+  percent-encoded SQLite read-only URIs now cover WorkBuddy, AutoClaw2,
+  OpenCode and identity stores on `#`/unicode paths. JSONC argv updates ignore
+  commented `crash-reporter-id` decoys and verify an active property. Direct
+  ZIP updates restore replaced files and remove additions after any mid-sync
+  failure. CI adds Windows PowerShell 5.1 Pester and macOS Python/Bash jobs.
+- **WorkBuddy chat sync, two 2026-12-30 live incidents** (user report: chats did
+  not sync after closing every instance; taskbar buttons still merged):
+  1. the clone launcher's pre-launch pull (`launch_workbuddy_clone.ps1` step
+     `[2c/4]`) called the sync tool with `-Target <cN>` — but the tool's
+     `-Target` parameter only accepts `All`; every clone launch failed
+     parameter binding and the hook's catch hid it. Now `-Instance <cN>`.
+  2. the resident `watch_workbuddy_taskbar.ps1` (started 01:04) still ran the
+     pre-`'exe copy'`-allowlist code in memory, so clone windows relaunched
+     from per-color exe copies were skipped and Windows merged their taskbar
+     buttons (the on-disk fix never took effect until a watcher restart).
+     Restarted via the Startup shortcut; the fresh watcher stamped the
+     relaunched c1 (`WorkBuddy.WorkBuddyAI.c1`) within one pass.
+  3. `suite_status_lib.ps1` `workbuddy` entry + `Get-GhostSuiteWindowClassification`
+     gained a Primary-title guard: Primary accidentally launched from a
+     per-color exe copy (WorkBuddyAI-Green.exe) was classified as that clone
+     and stamped with a clone AUMID. The launcher always titles clone windows
+     `WorkBuddy AI [N]` (WORKBUDDY_INSTANCE_NUMBER), so the bare
+     `WorkBuddy AI` title now wins over the exe-copy signal and a copy-exe
+     root is called out in the note. Regression tests in
+     `tests/workbuddy_clone.Tests.ps1`.
+  5. ownership asymmetry reported next: Primary still hid its own 14 older
+     sessions because they belong to its PREVIOUS account (visibleRows
+     `other-account` filter) while the mesh never re-owns a profile's own
+     rows. New explicit `-ReclaimOwners` mode (+ `wb-chat-reclaim` core verb,
+     backup + verify-after + revertable `kind: 'reclaim'` manifest batch)
+     adopted those 14 rows into Primary's current account; all profiles now
+     show the same chats after an app restart.
+  4. the chat-sync watcher is now launched through its Startup shortcut at
+     any time (not only at sign-in) and survives the launching session; the
+     manual `-Apply -AllowRunning` pass pushed c1's chats into Primary and
+     Primary's into c1 while both were running (3 + 17 inserts, verified).
+
 ### Added
+- **AutoClaw CLI profile pool for Orca (2026-12-30)** — `src/windows/launch_autoclaw_profile.ps1`
+  turns the tsingliuwin/autoclaw v2 headless Rust CLI (MIT; NOT Z.ai's desktop AutoClaw —
+  no OAuth, OpenAI-compatible API keys only) into an Orca-drivable agent pool: `primary`
+  = the real `~\.autoclaw`, `c1..c5` = per-profile `USERPROFILE`/`HOME` overrides at
+  `%USERPROFILE%\AutoClawCliHome\cN` (upstream `config.rs` has NO dir-override env var —
+  `USERPROFILE` is the only lever), exclusive-create locks + 429 cooldowns + round-robin cursor at
+  `%USERPROFILE%\.autoclaw-pool\`, verify-after on lock/cursor writes, `-Status` /
+  `-Slot` / `-Rotate` / `-Cooldown` / `-Release` / `-Binary` (ladder: param →
+  `AUTOCLAW_BINARY` → the Downloads build → npm `autoclaw-windows-x64`); `-Rotate` skips
+  unconfigured slots loudly, `-Slot cN setup` onboards one. Pool parameter names sit deliberately
+  outside AutoClaw's flag prefixes and the passthrough is the script's only positional, so child
+  flags (`-n/-y/-m/-P/--json`) and bare task text reach the binary verbatim. Orca wiring: stable 1.4.326
+  has no custom agent ids (closed TuiAgent catalog; true `customCliAgents` ids land upstream
+  in PR #90052) — set the Command override on the built-in `openclaw` agent (Settings →
+  Agents → Command `powershell`, Arguments `... -File ...\launch_autoclaw_profile.ps1 -Rotate`).
+  Honest limits: no ACP/server mode upstream (contract = `autoclaw "<task>" -n -y --json`,
+  exit 0 completed / 1 hard failure / 2 unfinished); Orca chat-mode stdin injection into the
+  TUI unverified — drive it from an Orca terminal; no identity spoofing (API-key account
+  separation only). Pester: `tests/autoclaw_profile_pool.Tests.ps1`.
+- **WorkBuddy AI cross-instance chat sync (2026-12-30)** — every WorkBuddy AI profile
+  (Primary + clones c1..c5) now shares its chats with all the others, like the AutoClaw2
+  and ZCode suites. Store contract mined from the installed 5.13.4 `app.asar` and
+  live-probed: chats are `sessions` rows in `<config>\workbuddy.db` plus transcripts in
+  `<config>\projects\<cwd-key>\<session-id>.jsonl` (sidecars `.acp-session.json`,
+  `.file-rollback.ndjson`, `<id>\tool-results\`); the sidebar's `visibleRows` query only
+  shows rows with `transport='local'`, alive `deleted_at`, `user_id` = the profile's
+  current account uid (or '') and a live/NULL `space_id` — so imports rewrite `user_id`
+  to the target uid and null `space_id`. New `src/python/ghost/workbuddy.py` (+ `wb-chat-*`
+  CLI verbs: inventory / plan / signature / apply / revert), `tools/sync_workbuddy_chats.ps1`
+  (preview / `-Apply` / `-From` / `-Instance` / `-SessionIds` / `-Revert -ImportId`;
+  all-to-all mesh with session ids preserved, newer-source metadata refresh + app-style
+  JSONL union merge, tombstone respect, WAL-safe backup + one transaction + verify-after
+  + manifest/audit under `<config>\.ghost-chat-sync-*`), `tools/watch_workbuddy_chat_sync.ps1`
+  (30 s signature-poll watcher, mutex, opt-in Startup shortcut), `tools/workbuddy_chat_sync_lib.ps1`,
+  launcher step `[2c/4]` (pulls into the clone before launch; also strips inherited
+  `ELECTRON_RUN_AS_NODE`/`NODE_OPTIONS` — an agent shell's `ELECTRON_RUN_AS_NODE=1` made
+  the Electron exe exit as plain Node, live-found), WorkBuddy submenu rows [19] preview
+  (gid 157) / [20] sync now (gid 158) / [21] watcher (gid 159) / [22] autostart on
+  (gid 160) / [23] autostart off (gid 161), ceiling 156 → 161.
+  Running targets are skipped + WARN unless `-AllowRunning` (the app keeps its chat list
+  in memory — live-probed: no refresh in 60 s; synced chats show after restart).
+  Live-verified 2026-12-30: an imported session rendered in a closed clone's sidebar after
+  launch; preview/apply/revert exercised on the real profiles (18 chats into c3 verified,
+  then reverted clean). Tests: `tests/python/test_ghost_workbuddy.py` (18),
+  `tests/workbuddy_chat_sync.Tests.ps1` (12); spec `docs/WORKBUDDY_CHAT_SYNC_SPEC.md`.
+- **WorkBuddy AI clone suite (Primary + c1..c5, 2026-12-26)** — a new GHOST.bat main-menu
+  suite **[8] WorkBuddy Multi-Instance & Clones** (locals 1-17, gids 139-155) for Tencent's
+  WorkBuddy AI desktop (Electron, versioned installs under `versions\<ver>\`). The app's own
+  NATIVE env levers (mined from the installed 5.13.4 `app.asar` + live-probed — see
+  `docs/WORKBUDDY_CLONES_SPEC.md`) give patchless isolation: `WORKBUDDY_CONFIG_DIR` +
+  `WORKBUDDY_USER_DATA_DIR` per clone (`%USERPROFILE%\WorkBuddyClonesHome\cN\.workbuddy-ai`),
+  `WORKBUDDY_INSTANCE_NUMBER` for the `WorkBuddy AI [N]` window titles, and
+  `WORKBUDDY_DEVICE_ID` — the `getStableDeviceId()` override the launcher feeds from a
+  per-clone persisted CSPRNG UUID (live-verified stickiness semantics: without env or an
+  anchored file, a clone's device-id converges to the HKLM MachineGuid via the
+  `device-id.machine` anti-copy anchor). New: `launch_workbuddy_clone.ps1` (+ sequential
+  all-five wrapper, RAM guard, newest-`versions\` probe, Primary-byte-identical
+  verify-after), `reset_workbuddy.ps1` (device rotation on both channels + auth/keyblob/
+  session scrub; chats/settings preserved), `tools/install_workbuddy_clone_shortcuts.ps1`
+  (AUMIDs `WorkBuddy.WorkBuddyAI.c1..c5`), `tools/watch_workbuddy_taskbar.ps1` (window-store
+  stamps + kick — the app's process AUMID is unconditional), generated placeholder branding
+  (`tools/workbuddy-<color>-branding\`, hue-rotated from the stock Assets logo — the first
+  generation used the monochrome-only TintHue mode and washed the white cat silhouette out;
+  regenerated same-day), per-color exe copies (`patch_workbuddy_exe_identity.ps1`, gid 156 —
+  exe-image readers like the RustyFiles dock and WinRust never read the window AUMID stamp;
+  the launcher now launches from the copy), the
+  `suite_status_lib` `workbuddy` entry (markers + lockfile + `[N]` titles; also fixes an
+  empty-`CopyExe` false-positive in the lib's carrier check, caught live) and fleet-status
+  inclusion. Live-verified on this host: c1 coexistence with Primary (separate lockfiles,
+  sandbox pipes, Primary files untouched), watcher stamps with read-back, 10/10 shortcut
+  verify-afters. Known degraded: deep-link (`buddy-app://`) callbacks land on Primary
+  (stub-registered schemes know no env); reset live acceptance = user-supervised. Pester:
+  `tests/workbuddy_clone.Tests.ps1` (19); hub-menu parity + ceiling raised to 155.
 - **TA-2 closure: the window classifier joins the shared lib (2026-11-28)** — the two
   taskbar-identity watchers retired their near-verbatim `Get-WindowInstance` copies:
   per-WINDOW instance attribution (root climb → copy-exe-first → subtree-marker BFS →
@@ -22,6 +139,29 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   window-classifier cases; live stamp behavior = user-supervised acceptance.
 
 ### Fixed
+- **Backup destinations past MAX_PATH: the AutoClaw2 Primary reset's six "backup FAILED" lines (2026-12-03 live incident)** —
+  `reset_autoclaw2.ps1 -Target All` finished 71/72 with Primary's step [2/12] failing exactly six
+  `accounts\<sha64>\runtime\model-connection-command-claims.enc` backups ("proceeding WITHOUT backup" x6) while the same
+  file types backed up fine on the five clones and the sibling `owner-secrets.enc` backed up twice (at [2] AND the
+  store-delete re-backup — the `-2` uniquify copies). Root cause: `Get-PathBackupLabel` embeds the source's FULL path in
+  the label, so the backup destination roughly doubles the source depth — Primary's claims.enc destinations measured
+  **261 chars, over MAX_PATH 260** with `LongPathsEnabled=0` on the box; every copy attempt failed with
+  "[WinError 3] The system cannot find the path specified" (the classic cliff misreport), 6 retries each, was reported
+  as "locked", and `Invoke-GhostCore` discarded the exit-1 report so the console showed no reason. Nothing was locked
+  (step [6] deleted the same files seconds later) and the app regenerates claims at next sign-in, so the run's only
+  loss is the six restore points. Fix: `src/python/ghost/backup.py` now writes every Win32 boundary (`makedirs`/
+  `copy2`/`copytree`/`rmtree`/`remove`/stats/wal siblings, source + destination) through the `\\?\` extended-length
+  prefix when a path exceeds MAX_PATH — any length works regardless of the LongPathsEnabled opt-in (PS 5.1 + .NET
+  accept it, live-verified); the report keeps the CLEAN destination; the dest-parent `makedirs` moved inside the retry
+  loop (a >MAX_PATH parent used to raise past the report entirely); final OSErrors are classified (`path-length` vs
+  `locked`; WinError 206 / `errno.ENAMETOOLONG` — 36 POSIX, 38 Windows CRT); `restore.py`'s generated `Restore-Entry`
+  resolves every path through the same prefix (a raw `Test-Path` on a >260 path returns `$false` = silent `[SKIP]` of
+  an EXISTING backup — proven live) with .NET parent creation and a raw-string head (a non-raw head consumed the
+  trailing backslash of the `'\\?\'` PS literal as an escaped quote — the generated prefix came out `'\?'`);
+  `reset_autoclaw2.ps1`'s `Invoke-GhostCore` surfaces the core's error+detail line on failing exits instead of
+  discarding it. E2E-proven at the live 261-char geometry: backup ok + restore `[RESTORED]` via the generated script
+  on the dev box. Tests: `BackupLongPathTests` (5) in `tests/python/test_ghost_core.py`. Sweep note: every
+  thin-manifest resetter shares the same full-path label contract, so all twelve benefit from the core fix.
 - **PS 5.1 kill-loop abort: taskkill stderr under EAP=Stop (2026-11-29 live incident)** —
   `reset_zcode.ps1 -Target Primary` died at the very first tree-kill: taskkill reported one
   child PID "could not be terminated" on stderr (the benign exited-between-enumeration-and-kill

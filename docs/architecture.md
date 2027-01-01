@@ -16,9 +16,11 @@ src/windows/
 ├── launch_autoclaw2_clone.ps1         # AutoClaw2 clone launcher (-Instance c1..c5, -Status)
 ├── launch_cline_clone.ps1             # Cline clone launcher (-Instance c1..c5, -Status)
 ├── launch_opencode_clone.ps1          # OpenCode clone launcher (-Instance c1..c5, -Status)
+├── launch_workbuddy_clone.ps1         # WorkBuddy clone launcher (-Instance c1..c5, -Status)
 ├── launch_autoclaw2_clones_all.ps1    # sequential all-five
 ├── launch_cline_clones_all.ps1        # sequential all-five (fixed 12s stagger)
 ├── launch_opencode_clones_all.ps1     # sequential all-five (verify-after staggered)
+├── launch_workbuddy_clones_all.ps1    # sequential all-five
 ├── launch_{zcode,opencode,cline,claude_code}_cli_light.ps1   # headless light workers
 │                                      #   (per-instance homes; every run mode writes the
 │                                      #   ghost_light_marker.ps1 PID marker contract)
@@ -58,7 +60,7 @@ tools/
 ├── sync_cline_mcp.ps1                 # Cline MCP settings sync (merge invariant in cline_mcp_merge.ps1)
 ├── patch_autoclaw2_identity.ps1       # AutoClaw2 window + tray identity splice into the UNPACKED main.cjs (ZWORK_* env reads)
 ├── patch_zcode_exe_identity.ps1       # per-color Task-Manager exe copies (ZCode-Blue.exe..) via Win32 UpdateResource
-├── patch_autoclaw2_exe_identity.ps1 / patch_cline_exe_identity.ps1 / patch_opencode_exe_identity.ps1
+├── patch_autoclaw2_exe_identity.ps1 / patch_cline_exe_identity.ps1 / patch_opencode_exe_identity.ps1 / patch_workbuddy_exe_identity.ps1
 │                                      #   the same exe-identity mechanics per suite (shared tools/exe_identity_lib.ps1 core)
 ├── watch_suite_taskbar.ps1            # generic suite taskbar identity watcher (-Suite autoclaw2|opencode)
 ├── diagnose_suite_pressure.ps1        # read-only per-suite instance pressure report (-Suite autoclaw2|cline|opencode)
@@ -66,6 +68,15 @@ tools/
 ├── suite_status_lib.ps1               # ONE shared cross-suite instance classifier (honest signals;
 │                                      #   injectable snapshots) behind the status tools
 ├── status_all_instances.ps1           # unified read-only "who's running" fleet report (Maintenance [6])
+├── install_workbuddy_clone_shortcuts.ps1 # WorkBuddy clone shortcuts (Desktop + Start menu; -RepairPrimaryAumid)
+├── workbuddy-{blue,yellow,green,red,orange}-branding/  # WorkBuddy per-clone icons (generated placeholders)
+├── watch_workbuddy_taskbar.ps1        # dedicated WorkBuddy taskbar watcher (the app's process AUMID is
+│                                      #   unconditional WorkBuddy.WorkBuddyAI, so the generic suite watcher
+│                                      #   is not used; stamps window stores WorkBuddy.WorkBuddyAI.c1..c5 + kick)
+├── sync_workbuddy_chats.ps1           # WorkBuddy cross-instance CHAT mesh (sessions rows + projects JSONL;
+│                                      #   preview / -Apply / -Revert; running targets skipped unless -AllowRunning)
+├── watch_workbuddy_chat_sync.ps1      # resident WorkBuddy chat-sync watcher (signature poll, mutex, opt-in autostart)
+├── workbuddy_chat_sync_lib.ps1        # pure helpers shared by the chat sync tool + watcher (lockfile probe, profiles)
 ├── sync_mcp_registry.ps1 + mcp/       # central MCP registry importer (master-mcp.json → each app's config shape)
 └── opencode-{blue,yellow,green,red,orange}-branding/  # OpenCode per-clone icons (orange generated)
 ```
@@ -96,7 +107,8 @@ Two more structural layers sit on top of the script tree:
 Dry-run planners: every Windows resetter accepts `-DryRun` — a plan-only
 pass that writes nothing and never elevates (`tests/reset_dryrun.Tests.ps1`
 pins the step-map parity), exposed per suite as ZCode [33] / AutoClaw2 [25]
-/ Cline [21] / OpenCode [25].
+/ Cline [21] / OpenCode [25]; `reset_workbuddy.ps1` also accepts `-DryRun`
+(CLI-only — no dedicated menu row).
 
 ## Shared library API (`identity_utils.ps1`)
 
@@ -137,6 +149,7 @@ assumptions.
 | `json-merge-defs` | the Primary→clone DEFINITIONS-merge invariant (PR #97; Primary wins, clone-local `--preserve-keys` survive, clone-only kept, Primary never mutated; area-scoped `--base-path`; backup + verify-after + `--dry-run` zero-write) — the generic merge core the Linux syncs ride (`ghost/json_merge.py`) | JSON plan `{added, updated, unchanged, clone_only}` |
 | `ac2-inventory`, `ac2-mcp-plan`, `ac2-mcp-apply`, `ac2-chat-inventory`, `ac2-chat-import`, `ac2-chat-revert` | the AutoClaw2 suite bridges (`ghost/autoclaw2.py`; tools/sync_autoclaw2_mcp.ps1 + sync_autoclaw2_chats.ps1) — ONE base64 JSON payload in, JSON verdict out; exit 2 = refused by a gate | JSON verdicts |
 | `oc-chat-inventory`, `oc-chat-import`, `oc-chat-revert` | the OpenCode cross-instance CHAT-sync bridges (`ghost/opencode.py`, PR #107; tools/sync_opencode_chats.ps1) — same-id PK idempotence, family expansion, project remap by worktree path, FK-cascade revert | JSON verdicts |
+| `wb-chat-inventory`, `wb-chat-plan`, `wb-chat-signature`, `wb-chat-apply`, `wb-chat-revert`, `wb-chat-reclaim` | the WorkBuddy chat-sync bridges (`ghost/workbuddy.py`; tools/sync_workbuddy_chats.ps1 + watch_workbuddy_chat_sync.ps1) — the WorkBuddy `sessions`-table + projects JSONL chat mesh, `user_id`/`space_id` visibility rewrite, revertable manifest (same one-base64-JSON-payload contract; exit 2 = refused by a gate) | JSON verdicts |
 
 Payloads travel base64-encoded to sidestep native-argument quoting; values
 always use `?` placeholders; table names are validated against
@@ -261,8 +274,42 @@ Primary's state. The app generates a fresh device id per profile (no
 seeding, no credential copying; one manual sign-in per clone) — app
 updates break nothing. Wired into `GHOST.bat` main [4] — the AutoClaw2
 submenu runs the same launchers plus the sync/identity tooling
-(rows [1]-[25]).
+(rows [1]-[27]).
 Design: [docs/AUTOCLAW2_CLONES_SPEC.md](AUTOCLAW2_CLONES_SPEC.md).
+
+## Multi-instance isolation (WorkBuddy: Primary + 5 clones)
+
+WorkBuddy AI (Electron 37, v5.13.4) is a **patchless native env-lever suite**
+— deliberately no asar patch. Four `WORKBUDDY_*` env vars do the work:
+`WORKBUDDY_CONFIG_DIR` relocates the clone's config home
+(`<clone>\.workbuddy-ai`; the app also accepts `CODEBUDDY_CONFIG_DIR` as a
+fallback), `WORKBUDDY_USER_DATA_DIR` pins Electron userData to `<config>\app`
+(sessionData derives as `<userData>\session`), `WORKBUDDY_INSTANCE_NUMBER`
+drives the window title `WorkBuddy AI [N]` (c1..c5 = 2..6) and the deep-link
+scheme suffix, and `WORKBUDDY_DEVICE_ID` overrides `getStableDeviceId()` —
+the launcher mints one per-clone CSPRNG UUID at
+`<clone>\.workbuddy-clone-device-id` and sets it every launch. Without that
+env, a fresh clone's `device-id` converges to the shared HKLM MachineGuid
+via the app's `device-id.machine` anti-copy anchor.
+
+Clones live under `%USERPROFILE%\WorkBuddyClonesHome\c1..c5\`; the Primary is
+`%USERPROFILE%\.workbuddy-ai`. The install is versioned
+(`%LOCALAPPDATA%\Programs\WorkBuddyAI\versions\<ver>\WorkBuddyAI-app.exe`);
+the root `WorkBuddyAI.exe` stub drops the env and always opens the Primary
+profile — launch clones only via the `WorkBuddy <Color>` shortcuts or
+`launch_workbuddy_clone.ps1`. The app's process AUMID is unconditionally
+`WorkBuddy.WorkBuddyAI`, so taskbar identity rides the dedicated
+`tools\watch_workbuddy_taskbar.ps1` (stamps window stores
+`WorkBuddy.WorkBuddyAI.c1..c5` + kick), not the generic suite watcher;
+per-color exe copies for Task Manager / dock readers come from
+`tools\patch_workbuddy_exe_identity.ps1` (shared `exe_identity_lib.ps1`
+core). Cross-instance chat sharing is the all-to-all mesh
+`tools\sync_workbuddy_chats.ps1` (+ resident
+`tools\watch_workbuddy_chat_sync.ps1`) over the `sessions` rows and
+`projects\<key>\<id>.jsonl` transcripts
+([WORKBUDDY_CHAT_SYNC_SPEC.md](WORKBUDDY_CHAT_SYNC_SPEC.md)). Wired into
+`GHOST.bat` main [8] (rows [1]-[23]). Design:
+[WORKBUDDY_CLONES_SPEC.md](WORKBUDDY_CLONES_SPEC.md).
 
 ## Testing
 

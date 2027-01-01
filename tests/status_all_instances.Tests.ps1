@@ -22,9 +22,9 @@ Describe 'All-suites status - script hygiene + surface' {
         ($script:Raw -match 'WriteAllText|Add-Content|Set-Content|Stop-Process|taskkill') | Should -BeFalse
     }
 
-    It 'defaults to every suite and accepts claudecode + codex' {
-        ($script:Raw -match "\[ValidateSet\('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex'\)\]") | Should -BeTrue
-        ($script:Raw -match "@\('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex'\)") | Should -BeTrue
+    It 'defaults to every suite and accepts claudecode + codex + workbuddy' {
+        ($script:Raw -match "\[ValidateSet\('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex', 'workbuddy'\)\]") | Should -BeTrue
+        ($script:Raw -match "@\('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex', 'workbuddy'\)") | Should -BeTrue
     }
 
     It 'accepts comma-separated suite lists (the GHOST.bat arg shape)' {

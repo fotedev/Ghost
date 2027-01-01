@@ -20,6 +20,7 @@ if defined ESC (echo %ESC%[92m[ 4] %ESC%[97mAutoClaw2 Multi-Instance ^& Clones %
 if defined ESC (echo %ESC%[92m[ 5] %ESC%[97mCline Multi-Instance ^& Clones %ESC%[90m- launchers, clone status%ESC%[0m) else echo [ 5] Cline Multi-Instance ^& Clones - launchers, clone status
 if defined ESC (echo %ESC%[92m[ 6] %ESC%[97mOpenCode Multi-Instance ^& Clones %ESC%[90m- launchers, clone-home patch%ESC%[0m) else echo [ 6] OpenCode Multi-Instance ^& Clones - launchers, clone-home patch
 if defined ESC (echo %ESC%[92m[ 7] %ESC%[97mTerminal Agents %ESC%[90m- claude-code + codex light workers + resets%ESC%[0m) else echo [ 7] Terminal Agents - claude-code + codex light workers + resets
+if defined ESC (echo %ESC%[92m[ 8] %ESC%[97mWorkBuddy Multi-Instance ^& Clones %ESC%[90m- launchers, resets, taskbar watcher%ESC%[0m) else echo [ 8] WorkBuddy Multi-Instance ^& Clones - launchers, resets, taskbar watcher
 echo.
 call :Opt U "Check for updates / update GHOST" "- from GitHub"
 call :Opt 0 "Exit" ""
@@ -73,6 +74,10 @@ if "%first%"=="6" (
 if "%first%"=="7" (
     set "PENDING_CHAIN=%rest%"
     goto TERMINAL
+)
+if "%first%"=="8" (
+    set "PENDING_CHAIN=%rest%"
+    goto WORKBUDDY
 )
 if /i "%first%"=="U" if "%rest%"=="" (
     call :Run "tools\update_ghost.ps1"
@@ -421,6 +426,61 @@ if "%choice%"=="0" goto MAIN
 for %%t in (%choice:,= %) do call :TerminalOne %%t
 goto TERMINAL
 
+:WORKBUDDY
+cls
+if defined ESC (echo %ESC%[96mGHOST / WorkBuddy Multi-Instance ^& Clones%ESC%[0m) else echo GHOST / WorkBuddy Multi-Instance ^& Clones
+echo.
+call :Div "Launch Clones"
+call :Opt 1 "Launch Blue clone" "- own config home, own device identity, sign-in"
+call :Opt 2 "Launch Yellow clone" ""
+call :Opt 3 "Launch Green clone" ""
+call :Opt 4 "Launch Red clone" ""
+call :Opt 5 "Launch Orange clone" ""
+call :Opt 6 "Launch ALL clones" "- Blue..Orange, one after another"
+call :Opt 7 "Install clone shortcuts" "- all 5 - Desktop + Start menu"
+echo.
+call :Div "Maintenance"
+call :Opt 8 "Clone status" "- all 5 - locks, device identity, sign-in state"
+call :Opt 9 "Taskbar identity watcher" "- resident - separate taskbar buttons + heals the Primary lnk"
+call :Opt 10 "Remove clone shortcuts" "- Desktop + Start menu"
+echo.
+call :Div "Identity Resets"
+call :Opt 11 "Reset Blue clone" "- chats + settings kept - re-sign-in after"
+call :Opt 12 "Reset Yellow clone" "- chats + settings kept - re-sign-in after"
+call :Opt 13 "Reset Green clone" "- chats + settings kept - re-sign-in after"
+call :Opt 14 "Reset Red clone" "- chats + settings kept - re-sign-in after"
+call :Opt 15 "Reset Orange clone" "- chats + settings kept - re-sign-in after"
+call :Opt 16 "Reset Primary" "- stock profile - chats + settings kept"
+call :Opt 17 "Reset ALL profiles" "- Blue..Orange + Primary - asks first"
+echo.
+call :Div "Task Manager Identity"
+call :Opt 18 "Rebuild clone Task Manager icons" "- close clones first - per-color exe copies for Task Manager + dock"
+echo.
+call :Div "Chat Sync"
+call :Opt 19 "Preview chat sync" "- all instances - shows which chats each instance is missing"
+call :Opt 20 "Sync chats now" "- copies chats between Primary + clones - running targets skipped"
+call :Opt 21 "Chat sync watcher" "- resident - syncs chats every 30s while targets are closed"
+call :Opt 22 "Enable chat sync autostart" "- Startup shortcut - the watcher runs at every sign-in"
+call :Opt 23 "Disable chat sync autostart" "- removes the Startup shortcut"
+echo.
+call :Opt 0 "Back to Main Menu" ""
+echo.
+if not defined PENDING_CHAIN goto WORKBUDDY_PROMPT
+for %%t in (%PENDING_CHAIN%) do call :WorkBuddyOne %%t
+set "PENDING_CHAIN="
+:WORKBUDDY_PROMPT
+set "choice="
+set /p choice=%PROMPT_TEXT%
+if not defined choice goto WORKBUDDY_PROMPT
+call :ValidateChoice choice
+if errorlevel 1 (
+    echo   Invalid input - menu numbers only, separated by spaces or commas.
+    goto WORKBUDDY_PROMPT
+)
+if "%choice%"=="0" goto MAIN
+for %%t in (%choice:,= %) do call :WorkBuddyOne %%t
+goto WORKBUDDY
+
 :UnknownTask
 rem Red "not found" message for a bad task id (shared by all resolvers).
 if defined ESC echo %ESC%[91mUnknown task "%~1" - check the menu and try again.%ESC%[0m
@@ -681,8 +741,45 @@ if not defined RESOLVED exit /b
 call :DispatchOne %RESOLVED%
 exit /b
 
+:WorkBuddyOne
+rem Resolves a WorkBuddy submenu-local id to its global task id and runs it.
+rem Added 2026-12-26 in display order (1-17 ascending: Launch Clones 1-7 /
+rem Maintenance 8-10 / Identity Resets 11-17). Gids 139-155 (the ceiling rose
+rem 138 -> 155 per the hub-menu test's raise-when-landing rule). reset targets
+rem c1..c5|Primary|All; the ALL row is gated. 2026-12-30: Chat Sync section
+rem appended (19-23 -> gids 157-161, ceiling 156 -> 161).
+set "RESOLVED="
+if "%~1"=="1" set "RESOLVED=139"
+if "%~1"=="2" set "RESOLVED=140"
+if "%~1"=="3" set "RESOLVED=141"
+if "%~1"=="4" set "RESOLVED=142"
+if "%~1"=="5" set "RESOLVED=143"
+if "%~1"=="6" set "RESOLVED=144"
+if "%~1"=="7" set "RESOLVED=145"
+if "%~1"=="8" set "RESOLVED=146"
+if "%~1"=="9" set "RESOLVED=147"
+if "%~1"=="10" set "RESOLVED=148"
+if "%~1"=="11" set "RESOLVED=149"
+if "%~1"=="12" set "RESOLVED=150"
+if "%~1"=="13" set "RESOLVED=151"
+if "%~1"=="14" set "RESOLVED=152"
+if "%~1"=="15" set "RESOLVED=153"
+if "%~1"=="16" set "RESOLVED=154"
+if "%~1"=="17" set "RESOLVED=155"
+if "%~1"=="18" set "RESOLVED=156"
+if "%~1"=="19" set "RESOLVED=157"
+if "%~1"=="20" set "RESOLVED=158"
+if "%~1"=="21" set "RESOLVED=159"
+if "%~1"=="22" set "RESOLVED=160"
+if "%~1"=="23" set "RESOLVED=161"
+if not defined RESOLVED call :UnknownTask "%~1"
+if not defined RESOLVED exit /b
+call :DispatchOne %RESOLVED%
+exit /b
+
 :DispatchOne
-rem Runs one task by global id (1-138; 5 unused = the retired AutoClaw v1
+rem Runs one task by global id (1-161; 139-161 = the WorkBuddy suite added
+rem 2026-12-26; 5 unused = the retired AutoClaw v1
 rem block 37-40 + 63, kept reserved-dead by the hub-menu test; 74 = the AutoClaw2 MCP sync
 rem watcher, LIVE since 2026-11-14; 78 = the AutoClaw2 identity patch;
 rem 79/80 = the OpenCode light worker + clone login; 81 = the desktop-app
@@ -701,7 +798,8 @@ rem appended 2026-11-21; 131 = the ZCode memory-sync row (ZCode [34]);
 rem 132 = the Terminal Agents Z.ai gateway setup row, appended 2026-11-21;
 rem 133-136 = the Terminal Agents Codex CLI rows (light worker + login +
 rem reset + status), appended 2026-11-21; 137/138 = the AutoClaw2 chat mesh
-rem sync preview + apply rows, appended 2026-11-28).
+rem sync preview + apply rows, appended 2026-11-28; 157-159 = the WorkBuddy
+rem chat sync preview / apply / watcher rows, appended 2026-12-30).
 rem Unknown ids
 rem print an error. Returns to caller.
 rem gid 1 (2026-11-10): the bare :Run dispatched the script's DEFAULT mode
@@ -880,6 +978,29 @@ if "%~1"=="135" (call :ConfirmRun "Codex reset - Primary identity (~\.codex)" "s
 if "%~1"=="136" (call :Run "tools\status_all_instances.ps1" -Suites codex & exit /b)
 if "%~1"=="137" (call :Run "tools\watch_autoclaw2_chat_sync.ps1" -RunOnce -DryRun & exit /b)
 if "%~1"=="138" (call :Run "tools\watch_autoclaw2_chat_sync.ps1" -RunOnce & exit /b)
+if "%~1"=="139" (call :Detached "WorkBuddy Blue" "-NoProfile" "src\windows\launch_workbuddy_clone.ps1" "" "Launcher opened in a separate window - it closes automatically when done." "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile." & exit /b)
+if "%~1"=="140" (call :Detached "WorkBuddy Yellow" "-NoProfile" "src\windows\launch_workbuddy_clone.ps1" "-Instance c2" "Launcher opened in a separate window - it closes automatically when done." "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile." & exit /b)
+if "%~1"=="141" (call :Detached "WorkBuddy Green" "-NoProfile" "src\windows\launch_workbuddy_clone.ps1" "-Instance c3" "Launcher opened in a separate window - it closes automatically when done." "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile." & exit /b)
+if "%~1"=="142" (call :Detached "WorkBuddy Red" "-NoProfile" "src\windows\launch_workbuddy_clone.ps1" "-Instance c4" "Launcher opened in a separate window - it closes automatically when done." "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile." & exit /b)
+if "%~1"=="143" (call :Detached "WorkBuddy Orange" "-NoProfile" "src\windows\launch_workbuddy_clone.ps1" "-Instance c5" "Launcher opened in a separate window - it closes automatically when done." "Sign in once inside the clone window - one credential = one instance. A bare WorkBuddyAI.exe opens the Primary profile." & exit /b)
+if "%~1"=="144" (call :Detached "WorkBuddy all clones" "-NoProfile" "src\windows\launch_workbuddy_clones_all.ps1" "" "Sequential all-five launcher opened in a separate window - it closes when done." "Clones launch one at a time with a pause between each - do not launch them in parallel." & exit /b)
+if "%~1"=="145" (call :RunWith "tools\install_workbuddy_clone_shortcuts.ps1" "Look for the new WorkBuddy Blue..Orange shortcuts on your Desktop and in the Start menu." & exit /b)
+if "%~1"=="146" (call :Run "src\windows\launch_workbuddy_clones_all.ps1" -Status & exit /b)
+if "%~1"=="147" (call :Detached "WorkBuddy Taskbar Watcher" "-NoProfile" "tools\watch_workbuddy_taskbar.ps1" "" "Taskbar watcher opened in a separate window - it keeps running; close it to stop." "Re-stamps window AUMIDs + heals the Primary lnk. Log: %LOCALAPPDATA%\watch-workbuddy-taskbar\taskbar.log" & exit /b)
+if "%~1"=="148" (call :Run "tools\install_workbuddy_clone_shortcuts.ps1" -Remove & exit /b)
+if "%~1"=="149" (call :RunWorkBuddyReset "src\windows\reset_workbuddy.ps1" -Target c1 & exit /b)
+if "%~1"=="150" (call :RunWorkBuddyReset "src\windows\reset_workbuddy.ps1" -Target c2 & exit /b)
+if "%~1"=="151" (call :RunWorkBuddyReset "src\windows\reset_workbuddy.ps1" -Target c3 & exit /b)
+if "%~1"=="152" (call :RunWorkBuddyReset "src\windows\reset_workbuddy.ps1" -Target c4 & exit /b)
+if "%~1"=="153" (call :RunWorkBuddyReset "src\windows\reset_workbuddy.ps1" -Target c5 & exit /b)
+if "%~1"=="154" (call :RunWorkBuddyReset "src\windows\reset_workbuddy.ps1" -Target Primary & exit /b)
+if "%~1"=="155" (call :ConfirmWorkBuddyReset "Reset ALL profiles" "src\windows\reset_workbuddy.ps1" "-Target All" & exit /b)
+if "%~1"=="156" (call :Run "tools\patch_workbuddy_exe_identity.ps1" -Target All & exit /b)
+if "%~1"=="157" (call :Run "tools\sync_workbuddy_chats.ps1" & exit /b)
+if "%~1"=="158" (call :Run "tools\sync_workbuddy_chats.ps1" -Apply & exit /b)
+if "%~1"=="159" (call :Detached "WorkBuddy Chat Sync Watcher" "-NoProfile" "tools\watch_workbuddy_chat_sync.ps1" "" "Chat sync watcher opened in a separate window - it keeps running; close it to stop." "Syncs chats between Primary + clones every 30s; running targets are skipped until closed. Log: %LOCALAPPDATA%\watch-workbuddy-chat-sync\chat-sync.log" & exit /b)
+if "%~1"=="160" (call :Run "tools\watch_workbuddy_chat_sync.ps1" -InstallAutostart & exit /b)
+if "%~1"=="161" (call :Run "tools\watch_workbuddy_chat_sync.ps1" -RemoveAutostart & exit /b)
 call :UnknownTask "%~1"
 exit /b
 
@@ -1054,6 +1175,31 @@ if errorlevel 2 goto ConfirmOpenCodeResetNo
 call :RunOpenCodeReset "%~2" %~3
 exit /b
 :ConfirmOpenCodeResetNo
+echo Cancelled - nothing was run.
+pause
+exit /b
+
+:RunWorkBuddyReset
+rem WorkBuddy reset wrapper (gids 149-154): runs reset_workbuddy.ps1 with
+rem args, then prints the relaunch-safety note. Same shape as :RunOpenCodeReset.
+rem Usage: call :RunWorkBuddyReset <script> [args...]
+echo Tip: don't press Ctrl+Break during the reset - if a console ever shows [DBG]:, type q then Enter and re-run the menu item.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~1" %2 %3 %4
+echo.
+echo NOTE: relaunch via the WorkBuddy Blue/Yellow/Green/Red/Orange shortcuts or the launcher - a bare WorkBuddyAI.exe opens the PRIMARY profile.
+pause
+exit /b
+
+:ConfirmWorkBuddyReset
+rem Confirmation gate for the destructive WorkBuddy all-profiles reset (gid 155).
+rem Usage: call :ConfirmWorkBuddyReset <label> <script> <args>
+echo About to run: %~1
+echo This tree-kills the affected profiles and rewrites their identity stores.
+choice /C YN /N /M "Continue with the reset? Y = run, N = cancel: "
+if errorlevel 2 goto ConfirmWorkBuddyResetNo
+call :RunWorkBuddyReset "%~2" %~3
+exit /b
+:ConfirmWorkBuddyResetNo
 echo Cancelled - nothing was run.
 pause
 exit /b

@@ -1,4 +1,4 @@
-﻿# GHOST — Guided Hardware & OS Scrubbing Toolkit
+# GHOST — Guided Hardware & OS Scrubbing Toolkit
 
 [![CI](https://github.com/fotedev/ghost/actions/workflows/ci.yml/badge.svg)](https://github.com/fotedev/ghost/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -7,14 +7,15 @@
 
 Fresh-start toolkit for local AI-IDE identity stores: rotate device identifiers
 for **Cursor**, **Windsurf / Devin Desktop**, **Trae**, **Qoder**, **ZCode**,
-**QoderWork**, **MiniMax Agent**, and **OpenCode**, and inspect or reset system
+**QoderWork**, **MiniMax Agent**, **OpenCode**, **AutoClaw2**, **Cline**, and
+**WorkBuddy AI**, and inspect or reset system
 machine IDs. Built for privacy hygiene, multi-account testing, and
 CI/dev-environment resets.
 
 <p align="center">
-  <img src="assets/preview.png" alt="Icon grid of the GHOST clone suites: color-branded shortcuts for ZCode, Cline, AutoClaw2 and OpenCode, plus the GHOST launcher icon" />
+  <img src="assets/preview.png" alt="Icon grid of the GHOST clone suites: color-branded shortcuts for ZCode, Cline, AutoClaw2, OpenCode and WorkBuddy AI, plus the GHOST launcher icon" />
   <br/>
-  <em>All four clone suites — ZCode, Cline, AutoClaw2, OpenCode — each with its Primary (stock icon) plus five color-branded clones, and the GHOST launcher icon.</em>
+  <em>All five clone suites — ZCode, Cline, AutoClaw2, OpenCode, WorkBuddy AI — each with its Primary (stock icon) plus five color-branded clones, and the GHOST launcher icon.</em>
 </p>
 
 ## Disclaimer
@@ -53,11 +54,14 @@ touches, and emits an audit log plus a self-contained restore script.
 | OpenCode per-clone service-port seeding (CS-11: 2.4.2 refuses a service start on a port collision) | `ghost_opencode_service_port.ps1` (frozen map c1..c5 → 28901..28905; seeded by launch_opencode_clone.ps1 step [2d/5] + the light worker's run path; a valid existing port wins, the password survives) | — | — |
 | Codex light worker (terminal TUI/CLI, per-instance `CODEX_HOME` state home) | `launch_codex_light.ps1 -Instance c1\|...\|c5` (`-Prompt` one-shot via `codex exec`, stdin closed / `-Yolo` / `-Login` / `-Status`) — Terminal Agents [6]/[7] | — | — |
 | Codex identity reset (fresh `installation_id` on next run; config.toml + AGENTS.md + chats + memories kept) | `reset_codex.ps1` (`-Instance c1\|...\|c5` / `-CodexDir <dir>`, `-DryRun`) — Terminal Agents [8] | — | — |
-| All-suites instance status (who is running, every suite + headless workers) | `status_all_instances.ps1` (`-Suites zcode,autoclaw2,cline,opencode,claudecode,codex`) — Maintenance [6] | — | — |
+| All-suites instance status (who is running, every suite + headless workers) | `status_all_instances.ps1` (`-Suites zcode,autoclaw2,cline,opencode,claudecode,codex,workbuddy`) — Maintenance [6] | — | — |
 | Suite status classifier lib (shared copy-exe/marker/lock/title rules behind the status tools + the taskbar watchers’ per-window attribution) | `suite_status_lib.ps1` (`Get-GhostSuiteInstanceState -Suite <s>`; `Get-GhostSuiteWindowClassification -Suite <s>` for the window→instance classifier; injectable snapshots for tests) | — | — |
 | Reset AutoClaw2 (Primary + clones, chats/work kept) | `reset_autoclaw2.ps1` (`-Target Primary\|c1\|...\|c5\|All`, `-KeepLogin`, `-DryRun`) | — | — |
 | Reset Cline (Primary + clones, chats/tasks kept) | `reset_cline.ps1` (`-Target Primary\|c1\|...\|c5\|All`, `-KeepLogin`, `-DryRun`) | — | — |
 | Reset OpenCode desktop (Primary + clones, chats/repos kept) | `reset_opencode.ps1` (`-Target Primary\|c1\|...\|c5\|All`, `-KeepLogin`, `-DryRun`) | — | — |
+| WorkBuddy clones (Primary + 5 branded clones, native env isolation — no patch) | `launch_workbuddy_clone.ps1 -Instance c1\|...\|c5` (+ `launch_workbuddy_clones_all.ps1`; `WORKBUDDY_CONFIG_DIR`/`WORKBUDDY_USER_DATA_DIR`/`WORKBUDDY_INSTANCE_NUMBER`/`WORKBUDDY_DEVICE_ID` per clone, newest `versions\<ver>` probe, RAM guard) — main menu [8] | — | — |
+| WorkBuddy chat sync (all instances share every chat) | `sync_workbuddy_chats.ps1` (default = preview; `-Apply`, `-From Primary`, `-Instance cN`, `-Revert -ImportId <id>`; running targets skipped unless `-AllowRunning`) + `watch_workbuddy_chat_sync.ps1` (30 s watcher, opt-in autostart) — main menu [8] rows [19]-[23] | — | — |
+| Reset WorkBuddy (Primary + clones, chats/settings kept) | `reset_workbuddy.ps1` (`-Target Primary\|c1\|...\|c5\|All`, `-KeepLogin`, `-DryRun`; device-id rotated on both the file and env channels) | — | — |
 | Device fingerprint self-test + machine-wide ID reset | `change_device_id.ps1` (default = read-only Fingerprint; `-Mode LegacyReset` = the reset, IDE Resets [1]) | `change_device_id.sh Fingerprint` / `ResetMachineId` | — |
 | WMI serial spoof (BIOS/motherboard/disks/RAM via WMI) | `spoof_wmi_serials.ps1` | — | — |
 | System machine ID | Windows Registry `MachineGuid` | `/etc/machine-id` | IOPlatformUUID (not userspace-resettable - skipped loudly) |
@@ -70,7 +74,8 @@ Every Windows resetter also supports `-DryRun` — a plan-only pass that
 writes nothing and never elevates, so you can review exactly what a reset
 would touch first (the dry-run parity is test-pinned in
 `tests/reset_dryrun.Tests.ps1`; menu rows: ZCode [33], AutoClaw2 [25],
-Cline [21], OpenCode [25]).
+Cline [21], OpenCode [25]). `reset_workbuddy.ps1` also takes `-DryRun`
+(CLI-only — no dedicated dry-run menu row).
 
 ## Why not just use Sandboxie?
 
@@ -189,10 +194,11 @@ ghost/
 │   │               #   (launch_zcode_second_instance.ps1,
 │   │               #   launch_autoclaw2_clone.ps1 + launch_autoclaw2_clones_all.ps1,
 │   │               #   launch_cline_clone.ps1 + launch_cline_clones_all.ps1,
-│   │               #   launch_opencode_clone.ps1 + launch_opencode_clones_all.ps1)
+│   │               #   launch_opencode_clone.ps1 + launch_opencode_clones_all.ps1,
+│   │               #   launch_workbuddy_clone.ps1 + launch_workbuddy_clones_all.ps1)
 │   │               #   ghost_launch_guard.ps1 (shared 3-way RAM/concurrency
-│   │               #   launch guard used by all four suites' launchers)
-│   │               #   + reset_autoclaw2/reset_cline/reset_opencode.ps1
+│   │               #   launch guard used by the suites' launchers)
+│   │               #   + reset_autoclaw2/reset_cline/reset_opencode/reset_workbuddy.ps1
 │   │               #   (per-clone identity resets, chats/work preserved)
 │   │               #   + the Terminal Agents pilot (launch_claude_code_light.ps1,
 │   │               #   reset_claude_code.ps1) + the codex suite
@@ -266,7 +272,17 @@ ghost/
 │                   #   (generic suite taskbar identity watcher; autoclaw2 also
 │                   #   flags stock lnks retargeted to per-color exe copies),
 │                   #   diagnose_suite_pressure.ps1 (read-only per-suite pressure
-│                   #   report), status_zcode_instances.ps1 (clone status table)
+│                   #   report), status_zcode_instances.ps1 (clone status table),
+│                   #   WorkBuddy AI tooling: install_workbuddy_clone_shortcuts.ps1
+│                   #   (per-color shortcuts + -RepairPrimaryAumid) +
+│                   #   workbuddy-{blue,yellow,green,red,orange}-branding/ (clone
+│                   #   icons), watch_workbuddy_taskbar.ps1 (dedicated taskbar
+│                   #   identity watcher), patch_workbuddy_exe_identity.ps1
+│                   #   (per-color Task-Manager exe copies on the shared
+│                   #   exe_identity_lib.ps1 core), sync_workbuddy_chats.ps1 +
+│                   #   watch_workbuddy_chat_sync.ps1 (all-to-all chat mesh + 30 s
+│                   #   resident watcher) + workbuddy_chat_sync_lib.ps1 (shared
+│                   #   helpers)
 ├── tests/          # Pester 5 suite (PowerShell) + stdlib unittest suite (Python core)
 ├── docs/           # getting-started / architecture / cli / troubleshooting / faq
 ├── .github/        # CI workflow, issue forms, PR template, CODEOWNERS
@@ -398,6 +414,53 @@ libraries; the per-app scripts are thin target manifests on top. Details:
   watcher [23], pressure report [24], dry-run plan [25]; full row map in
   [docs/cli.md](docs/cli.md)).
   Design + verified ground truth: [docs/AUTOCLAW2_CLONES_SPEC.md](docs/AUTOCLAW2_CLONES_SPEC.md)
+- **WorkBuddy AI multi-instance** — `src/windows/launch_workbuddy_clone.ps1
+  -Instance c1..c5` launches isolated WorkBuddy AI (Electron 37) clones beside
+  the Primary with native env-lever isolation and NO asar patch:
+  `WORKBUDDY_CONFIG_DIR` pins the clone's config home
+  (`%USERPROFILE%\WorkBuddyClonesHome\c1..c5\.workbuddy-ai`, Primary
+  `~\.workbuddy-ai`), `WORKBUDDY_USER_DATA_DIR` its Electron userData
+  (`<config>\app`; sessionData derives as `<userData>\session`),
+  `WORKBUDDY_INSTANCE_NUMBER` the window title `WorkBuddy AI [N]` (c1..c5 =
+  2..6) + the deep-link scheme suffix, and `WORKBUDDY_DEVICE_ID` a per-clone
+  CSPRNG UUID persisted at `<clone>\.workbuddy-clone-device-id` (without it a
+  fresh clone's device-id converges to the HKLM MachineGuid). `-Status`
+  introspects a clone, `-AppDir` pins the install version dir (newest
+  `versions\<ver>` holding `WorkBuddyAI-app.exe` by default — the root
+  `WorkBuddyAI.exe` stub drops env and always opens the Primary profile),
+  `-MaxConcurrent` gates the shared RAM guard, `-NonInteractive` for
+  unattended callers; `launch_workbuddy_clones_all.ps1` launches all five
+  sequentially (`-Status` for all). Per-color exe copies
+  (`tools/patch_workbuddy_exe_identity.ps1`, launcher step [2b/4]:
+  `WorkBuddyAI-<Color>.exe` in the install version dir) give each clone a
+  colored Task-Manager/dock identity; shortcuts install via
+  `tools/install_workbuddy_clone_shortcuts.ps1` (`-Remove`,
+  `-RepairPrimaryAumid`); `tools/watch_workbuddy_taskbar.ps1` re-stamps
+  window AUMIDs `WorkBuddy.WorkBuddyAI.c1..c5` + kicks (the app's process
+  AUMID is unconditionally `WorkBuddy.WorkBuddyAI`). All-to-all chat sync
+  rides `tools/sync_workbuddy_chats.ps1` (default preview; `-Apply`, `-From`,
+  `-Instance`, `-SessionIds`, `-Revert -ImportId`, `-AllowRunning`,
+  `-ReclaimOwners`) + `tools/watch_workbuddy_chat_sync.ps1` (30 s watcher,
+  opt-in autostart) + `tools/workbuddy_chat_sync_lib.ps1`. Running targets
+  are skipped by default — the app keeps its chat list in memory, so synced
+  chats appear after restart. `src/windows/reset_workbuddy.ps1` resets one
+  target (`-Target Primary|c1..c5|All`, `-KeepLogin`, `-DryRun`) and
+  preserves `workbuddy.db` chats, settings, projects, sessions, memory,
+  skills, plugins and runtimes. Wired into `GHOST.bat` main [8] (rows
+  [1]-[23], gids 139-161: launches [1]-[6], shortcuts [7], status [8],
+  taskbar watcher [9], remove shortcuts [10], resets [11]-[17],
+  Task-Manager icons [18], chat sync [19]-[23]; full row map in
+  [docs/cli.md](docs/cli.md)). Design + ground truth:
+  [docs/WORKBUDDY_CLONES_SPEC.md](docs/WORKBUDDY_CLONES_SPEC.md) ·
+  [docs/WORKBUDDY_CHAT_SYNC_SPEC.md](docs/WORKBUDDY_CHAT_SYNC_SPEC.md)
+- **CLI agent profile pools (Orca-facing)** — `src/windows/launch_autoclaw_profile.ps1`
+  wraps the tsingliuwin/autoclaw v2 headless Rust CLI as a c1..c5+primary slot pool
+  (`USERPROFILE`/`HOME` per-slot override at `%USERPROFILE%\AutoClawCliHome\cN`, shared
+  exclusive-create locks + 429 cooldowns, `-Status/-Slot/-Rotate/-Cooldown/-Release`,
+  `AUTOCLAW_BINARY` path ladder; no identity spoofing — API-key account separation only),
+  and `src/windows/launch_codebuddy_profile.ps1` is the same pattern for the CodeBuddy
+  CLI (`CODEBUDDY_CONFIG_DIR` pool). Both are used as Orca agent Command overrides
+  (Settings → Agents → custom command, `-Rotate` / `-PoolNext`).
 - Telegram alerts for `tools/watch_zcode_captcha.ps1` come from
   `-TelegramBotToken`/`-TelegramChatId` params or `TELEGRAM_BOT_TOKEN` /
   `TELEGRAM_CHAT_ID` in `.envlocal` (copy [.env.example](.env.example) to

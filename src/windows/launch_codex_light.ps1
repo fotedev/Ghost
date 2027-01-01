@@ -37,7 +37,7 @@
 #         stdin...") - the one-shot mode below closes stdin so the run
 #         cannot stall on an open console pipe.
 #       * codex loads SKILLS from the SHARED ~\.agents store (live-verified:
-#         a fresh-home exec read C:\Users\FOTE\.agents\skills\*.md) - skills
+#         a fresh-home exec read <user>\.agents\skills\*.md) - skills
 #         are NOT isolated per clone home.
 #       * Under a TEMP-shaped home the binary warns it refuses to create
 #         PATH-alias helper binaries; real clone homes under the user

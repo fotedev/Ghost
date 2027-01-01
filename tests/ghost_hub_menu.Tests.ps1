@@ -39,10 +39,12 @@ BeforeAll {
         'RunAc2Reset'        = 'zcode-reset'
         'RunClineReset'      = 'zcode-reset'
         'RunOpenCodeReset'   = 'zcode-reset'
+        'RunWorkBuddyReset'  = 'zcode-reset'
         'ConfirmReset'       = 'confirm-reset'
         'ConfirmAc2Reset'    = 'confirm-reset'
         'ConfirmClineReset'  = 'confirm-reset'
         'ConfirmOpenCodeReset' = 'confirm-reset'
+        'ConfirmWorkBuddyReset' = 'confirm-reset'
         'ConfirmRun'         = 'confirm-run'
         'Detached'           = 'detached'
         'StartClone'         = 'detached'
@@ -58,10 +60,12 @@ BeforeAll {
         'RunAc2Reset'          = 0
         'RunClineReset'        = 0
         'RunOpenCodeReset'     = 0
+        'RunWorkBuddyReset'    = 0
         'ConfirmReset'         = 1
         'ConfirmAc2Reset'      = 1
         'ConfirmClineReset'    = 1
         'ConfirmOpenCodeReset' = 1
+        'ConfirmWorkBuddyReset' = 1
         'ConfirmRun'           = 1
         'Detached'             = 2
         'StartClone'           = 0
@@ -146,6 +150,12 @@ BeforeAll {
                 }
                 return @()
             }
+            'ConfirmWorkBuddyReset' {
+                if ($Full.Count -gt 2 -and $Full[2]) {
+                    return @($Full[2] -split '\s+' | Where-Object { $_ })
+                }
+                return @()
+            }
             'RunWith' {
                 # The .bat runs `powershell -File "%~1" %~3` - %~3 expands
                 # UNQUOTED at runtime, so a quoted "-Target All -DryRun" token
@@ -162,6 +172,7 @@ BeforeAll {
             'RunAc2Reset'        { $rest = 1 }
             'RunClineReset'      { $rest = 1 }
             'RunOpenCodeReset'   { $rest = 1 }
+            'RunWorkBuddyReset'  { $rest = 1 }
             'ConfirmRun'         { $rest = 3 }
             default         { throw "unexpected wrapper '$Wrapper'" }
         }
@@ -171,12 +182,12 @@ BeforeAll {
 }
 
 Describe 'menu.json schema' {
-    It 'parses with the seven GHOST.bat submenu sections in display order' {
+    It 'parses with the eight GHOST.bat submenu sections in display order' {
         ($Menu.sections | ForEach-Object { $_.name }) -join ',' |
-            Should -Be 'IDE Resets,ZCode,AutoClaw2,Cline,OpenCode,Maintenance,Terminal Agents'
+            Should -Be 'IDE Resets,ZCode,AutoClaw2,Cline,OpenCode,WorkBuddy,Maintenance,Terminal Agents'
     }
 
-    It 'every row has a gid in the 1-138 range, unique per section, and no retired/reserved gid' {
+    It 'every row has a gid in the 1-161 range, unique per section, and no retired/reserved gid' {
         foreach ($sec in $Menu.sections) {
             $gids = @($sec.rows | ForEach-Object { $_.gid })
             ($gids | Select-Object -Unique).Count | Should -Be $gids.Count -Because "section '$($sec.name)'"
@@ -185,9 +196,11 @@ Describe 'menu.json schema' {
         $gids.Count | Should -BeGreaterThan 0
         foreach ($g in $gids) {
             $g | Should -BeGreaterThan 0
-            # 138 = the AutoClaw2 chat mesh sync apply row (AutoClaw2 [27],
-            # appended 2026-11-28); raise the ceiling when the next gid lands.
-            $g | Should -BeLessOrEqual 138
+            # 156 = the WorkBuddy Task Manager identity row (gid 156, appended 2026-12-26);
+            # 157-161 = the WorkBuddy chat sync rows (preview / apply / watcher /
+            # autostart on / autostart off, appended 2026-12-30); raise the ceiling
+            # when the next gid lands.
+            $g | Should -BeLessOrEqual 161
             $ReservedGids | Should -Not -Contain $g
         }
     }

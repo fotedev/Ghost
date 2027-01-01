@@ -13,37 +13,58 @@ import datetime
 import json
 import os
 
-_RESTORE_HEAD = '''$ErrorActionPreference = "Stop"
+_RESTORE_HEAD = r'''$ErrorActionPreference = "Stop"
+
+function Resolve-GhostLongPath {
+    # Win32 extended-length twin of the core's backup._long_path: a backup
+    # destination can exceed MAX_PATH (the label embeds the full source
+    # path), and with LongPathsEnabled=0 a raw Test-Path on a >260 path
+    # returns $false - the entry would be reported [SKIP] even though the
+    # backup EXISTS. The \\\\?\\ prefix makes Test-Path / Copy-Item /
+    # Remove-Item / Rename-Item work at any length (PS 5.1, live-verified).
+    param([string]$Path)
+    if (-not $Path) { return $Path }
+    if ($Path.StartsWith('\\?\')) { return $Path }
+    if ($Path.Length -gt 260) { return ('\\?\' + $Path) }
+    return $Path
+}
 
 function Ensure-ParentDirectory {
     param([string]$Path)
-    $parent = Split-Path -Path $Path -Parent
-    if (-not [string]::IsNullOrWhiteSpace($parent)) {
-        New-Item -Path $parent -ItemType Directory -Force | Out-Null
+    # .NET, not the PS provider: GetDirectoryName + Directory.CreateDirectory
+    # accept \\\\?\\-prefixed paths, which the provider layer does not reliably
+    # do for Split-Path / New-Item on every PS 5.1 build.
+    $parent = [System.IO.Path]::GetDirectoryName($Path)
+    if (-not [string]::IsNullOrEmpty($parent)) {
+        [void][System.IO.Directory]::CreateDirectory($parent)
     }
 }
 
 function Restore-Entry {
     param([pscustomobject]$Entry)
 
-    if ($Entry.renamedPath -and (Test-Path -LiteralPath $Entry.renamedPath)) {
-        if (Test-Path -LiteralPath $Entry.originalPath) {
-            Remove-Item -LiteralPath $Entry.originalPath -Recurse -Force
+    $renamedPath = Resolve-GhostLongPath $Entry.renamedPath
+    $originalPath = Resolve-GhostLongPath $Entry.originalPath
+    $backupPath = Resolve-GhostLongPath $Entry.backupPath
+
+    if ($renamedPath -and (Test-Path -LiteralPath $renamedPath)) {
+        if (Test-Path -LiteralPath $originalPath) {
+            Remove-Item -LiteralPath $originalPath -Recurse -Force
         }
 
-        Ensure-ParentDirectory -Path $Entry.originalPath
-        Rename-Item -LiteralPath $Entry.renamedPath -NewName ([System.IO.Path]::GetFileName($Entry.originalPath))
+        Ensure-ParentDirectory -Path $originalPath
+        Rename-Item -LiteralPath $renamedPath -NewName ([System.IO.Path]::GetFileName($Entry.originalPath))
         Write-Host ("[RESTORED] " + $Entry.originalPath) -ForegroundColor Green
         return
     }
 
-    if ($Entry.backupPath -and (Test-Path -LiteralPath $Entry.backupPath)) {
-        if (Test-Path -LiteralPath $Entry.originalPath) {
-            Remove-Item -LiteralPath $Entry.originalPath -Recurse -Force
+    if ($backupPath -and (Test-Path -LiteralPath $backupPath)) {
+        if (Test-Path -LiteralPath $originalPath) {
+            Remove-Item -LiteralPath $originalPath -Recurse -Force
         }
 
-        Ensure-ParentDirectory -Path $Entry.originalPath
-        Copy-Item -LiteralPath $Entry.backupPath -Destination $Entry.originalPath -Recurse -Force
+        Ensure-ParentDirectory -Path $originalPath
+        Copy-Item -LiteralPath $backupPath -Destination $originalPath -Recurse -Force
         Write-Host ("[RESTORED] " + $Entry.originalPath) -ForegroundColor Green
         return
     }

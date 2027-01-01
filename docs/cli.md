@@ -2,15 +2,15 @@
 
 Prefer the interactive launchers — **`GHOST.bat`** (Windows, double-click) or
 **`./ghost.sh`** (Linux). This page is the direct-command cheat sheet for
-scripts and CI. `GHOST.bat` groups its tasks into seven submenus with
+scripts and CI. `GHOST.bat` groups its tasks into eight submenus with
 continuous local numbering (IDE Resets [1]-[8] / ZCode Multi-Instance &
 Clones [1]-[34] / System & GHOST Maintenance [1]-[6] / AutoClaw2
 Multi-Instance & Clones [1]-[27] / Cline Multi-Instance & Clones
 [1]-[23] / OpenCode Multi-Instance & Clones [1]-[27] / Terminal Agents
-[1]-[9]); chain several tasks in one
-prompt using the numbers shown in that submenu (e.g. `1 3 4` inside ZCode), or
-from the main menu type a sub-path like `2 1 3 4` (open ZCode, run its
-[1] [3] [4]) or a bare global id — this page cites menu positions as
+[1]-[9] / WorkBuddy Multi-Instance & Clones [1]-[23]); chain several tasks
+in one prompt using the numbers shown in that submenu (e.g. `1 3 4` inside
+ZCode), or from the main menu type a sub-path like `2 1 3 4` (open ZCode,
+run its [1] [3] [4]) or a bare global id — this page cites menu positions as
 `<submenu> [n]`, e.g. `ZCode [28]` for the icon patch. `[U]` on the main menu
 (and Maintenance [2]) runs the self-updater.
 
@@ -415,7 +415,9 @@ uncompleted assistant steps, running tools); `chat-check missing` lists
 shared-store chats absent from an instance's sidebar index — the same probes
 `refresh_zcode_second_chats.ps1` runs internally. Further subcommands:
 `sqlite-update`, `delete-secrets`, `clear-cli-telemetry`, `json-patch`,
-`restore-script`, `audit-log` (stdout contracts documented in
+`restore-script`, `audit-log`, plus the WorkBuddy chat-mesh verbs
+`wb-chat-inventory`, `wb-chat-plan`, `wb-chat-signature`, `wb-chat-apply`,
+`wb-chat-revert` (stdout contracts documented in
 [architecture.md](architecture.md)).
 
 ## Cline multi-instance (5 clones + Primary; per-user, no admin needed)
@@ -834,6 +836,142 @@ AutoClaw2 [7] (`-Remove` = AutoClaw2 [13]); Import MCPs = AutoClaw2 [8];
 chat inventory = AutoClaw2 [9]; import chats = AutoClaw2 [10]; MCP sync
 watcher = AutoClaw2 [11]; status = AutoClaw2 [12]; identity patch =
 AutoClaw2 [14]; TM icons = AutoClaw2 [15].
+
+## WorkBuddy AI multi-instance (5 clones + Primary; per-user, no admin needed)
+
+WorkBuddy AI (Tencent desktop app, Electron 37, v5.13.4) is a PATCHLESS
+suite — no asar patch: the app honors native env levers at startup, so a
+clone is just a directory plus an env block. Clones live at
+`%USERPROFILE%\WorkBuddyClonesHome\c1..c5\.workbuddy-ai`; the Primary stays
+`%USERPROFILE%\.workbuddy-ai` and is never written by a clone script.
+Levers: `WORKBUDDY_CONFIG_DIR` (the config home), `WORKBUDDY_USER_DATA_DIR`
+(`<config>\app`; sessionData derives as `<userData>\session`),
+`WORKBUDDY_INSTANCE_NUMBER` (window title `WorkBuddy AI [N]` — c1..c5 =
+2..6 — plus the deep-link scheme suffix) and `WORKBUDDY_DEVICE_ID` (a
+per-clone CSPRNG UUID persisted at `<clone>\.workbuddy-clone-device-id`;
+without it a fresh clone's `device-id` converges to the HKLM MachineGuid
+via the `device-id.machine` anti-copy anchor).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "src\windows\launch_workbuddy_clone.ps1" -Instance c1            # WorkBuddy [1] — Blue (c2..c5 = WorkBuddy [2]-[5])
+powershell -ExecutionPolicy Bypass -File "src\windows\launch_workbuddy_clone.ps1" -Instance c1 -Status     # WorkBuddy [8] — clone status
+powershell -ExecutionPolicy Bypass -File "src\windows\launch_workbuddy_clone.ps1" -Instance c1 -AppDir "C:\path\to\install"
+powershell -ExecutionPolicy Bypass -File "src\windows\launch_workbuddy_clone.ps1" -Instance c1 -MaxConcurrent 3 -NonInteractive
+powershell -ExecutionPolicy Bypass -File "src\windows\launch_workbuddy_clones_all.ps1"                    # WorkBuddy [6] — all five
+powershell -ExecutionPolicy Bypass -File "src\windows\launch_workbuddy_clones_all.ps1" -Status
+```
+
+The install version ladder is `-AppDir` first, else the newest
+`%LOCALAPPDATA%\Programs\WorkBuddyAI\versions\<ver>\WorkBuddyAI-app.exe` —
+never the root stub: a bare `WorkBuddyAI.exe` drops the env and always
+opens the Primary profile. Launch SEQUENTIALLY, never elevated; the
+`-MaxConcurrent` soft guard (default 3; `-NonInteractive` for unattended
+callers) prints live commit numbers before starting another clone. The
+launcher also ensures the taskbar watcher is running and launches each
+clone from its per-color exe copy (loud stock fallback).
+
+### WorkBuddy shortcuts + taskbar watcher (WorkBuddy [7], WorkBuddy [9]-[10])
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "tools\install_workbuddy_clone_shortcuts.ps1"                      # WorkBuddy [7] — install "WorkBuddy <Color>.lnk" shortcuts
+powershell -ExecutionPolicy Bypass -File "tools\install_workbuddy_clone_shortcuts.ps1" -Instance c1         # scope to one clone
+powershell -ExecutionPolicy Bypass -File "tools\install_workbuddy_clone_shortcuts.ps1" -RepairPrimaryAumid # heal a hijacked stock lnk
+powershell -ExecutionPolicy Bypass -File "tools\install_workbuddy_clone_shortcuts.ps1" -Remove             # WorkBuddy [10] — remove them
+powershell -ExecutionPolicy Bypass -File "tools\watch_workbuddy_taskbar.ps1"                               # WorkBuddy [9] — resident watcher
+powershell -ExecutionPolicy Bypass -File "tools\watch_workbuddy_taskbar.ps1" -RunOnce -CheckPrimaryHijack  # one-shot pass
+powershell -ExecutionPolicy Bypass -File "tools\watch_workbuddy_taskbar.ps1" -InstallAutostart             # Startup .lnk
+powershell -ExecutionPolicy Bypass -File "tools\watch_workbuddy_taskbar.ps1" -RemoveAutostart
+```
+
+Shortcuts carry AUMIDs `WorkBuddy.WorkBuddyAI.c1..c5` (the stock
+`WorkBuddy AI.lnk` keeps the unsuffixed base) plus per-clone icons. The
+process AUMID is unconditionally `WorkBuddy.WorkBuddyAI` (product config),
+so the dedicated taskbar watcher stamps each window store with the matching
+`.cN` (Primary gets the base) and kicks it every 5s, and every ~5m heals a
+Primary shortcut hijack (clone AUMID / wiped icon / non-stub target) via the
+installer's `-RepairPrimaryAumid` child. Log at
+`%LOCALAPPDATA%\watch-workbuddy-taskbar\taskbar.log`.
+
+### WorkBuddy identity reset (WorkBuddy [11]-[17])
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "src\windows\reset_workbuddy.ps1" -Target c1        # WorkBuddy [11] — Blue (c2..c5 = WorkBuddy [12]-[15])
+powershell -ExecutionPolicy Bypass -File "src\windows\reset_workbuddy.ps1" -Target Primary   # WorkBuddy [16] — the stock ~\.workbuddy-ai profile
+powershell -ExecutionPolicy Bypass -File "src\windows\reset_workbuddy.ps1" -Target All       # WorkBuddy [17] — clones first, Primary last (menu row asks first)
+powershell -ExecutionPolicy Bypass -File "src\windows\reset_workbuddy.ps1" -Target c1 -KeepLogin  # identity only — keep the sign-in
+powershell -ExecutionPolicy Bypass -File "src\windows\reset_workbuddy.ps1" -Target c1 -DryRun     # plan only, nothing touched
+```
+
+Per target (10 steps): rotates `device-id` to a fresh UUIDv4 with the
+`.machine` anchor preserved/repaired to the HKLM MachineGuid (live-verified
+stickiness) — clones also rotate the launcher's
+`.workbuddy-clone-device-id` env source to the SAME UUID — and, unless
+`-KeepLogin`, deletes the auth stores (`auth\workbuddy-desktop-ai.info*`,
+the keyblob and `login-device-nonce`), then scrubs the session's
+`Local State` + network stores, caches and logs. `workbuddy.db` (chats),
+settings, projects, sessions, memory, skills, plugins and runtimes are
+PRESERVED. Backups + audit + restore script per target. Menu equivalents:
+Blue..Orange = WorkBuddy [11]-[15]; Primary = WorkBuddy [16]; ALL =
+WorkBuddy [17] (confirmation gate).
+
+### WorkBuddy Task Manager identity (WorkBuddy [18])
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\patch_workbuddy_exe_identity.ps1" -Target All         # WorkBuddy [18] — per-color exe copies
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\patch_workbuddy_exe_identity.ps1" -Target c1 -DryRun  # plan only
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\patch_workbuddy_exe_identity.ps1" -Target All -Force  # rebuild over a stale marker
+```
+
+Builds `WorkBuddyAI-Blue.exe` .. `WorkBuddyAI-Orange.exe` in the install
+version dir (branded icon group + FileDescription `WorkBuddy AI <Color>`)
+on the shared `tools\exe_identity_lib.ps1` core, so Task Manager and dock
+icon readers see per-clone identity; the launcher's step [2b/4] launches
+from the copy (stock fallback loud). Close the clones first — a locked exe
+is a non-fatal skip; the stock Primary exe is never replaced.
+
+### WorkBuddy chat sync (WorkBuddy [19]-[23])
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "tools\sync_workbuddy_chats.ps1"                              # WorkBuddy [19] — preview (writes nothing)
+powershell -ExecutionPolicy Bypass -File "tools\sync_workbuddy_chats.ps1" -Instance c1                 # scope to one target
+powershell -ExecutionPolicy Bypass -File "tools\sync_workbuddy_chats.ps1" -Apply                       # WorkBuddy [20] — sync now
+powershell -ExecutionPolicy Bypass -File "tools\sync_workbuddy_chats.ps1" -From Primary -Target All -Apply
+powershell -ExecutionPolicy Bypass -File "tools\sync_workbuddy_chats.ps1" -SessionIds <id1>,<id2> -Apply
+powershell -ExecutionPolicy Bypass -File "tools\sync_workbuddy_chats.ps1" -Apply -AllowRunning -ReclaimOwners
+powershell -ExecutionPolicy Bypass -File "tools\sync_workbuddy_chats.ps1" -Revert -ImportId <id>       # undo one import
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\watch_workbuddy_chat_sync.ps1"              # WorkBuddy [21] — resident watcher (30s)
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\watch_workbuddy_chat_sync.ps1" -RunOnce -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\watch_workbuddy_chat_sync.ps1" -IntervalSeconds 30
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\watch_workbuddy_chat_sync.ps1" -InstallAutostart  # WorkBuddy [22] — Startup .lnk
+powershell -NoProfile -ExecutionPolicy Bypass -File "tools\watch_workbuddy_chat_sync.ps1" -RemoveAutostart   # WorkBuddy [23]
+```
+
+All-to-all mesh over the `sessions` rows in `<config>\workbuddy.db` and the
+`projects\<key>\<id>.jsonl` transcripts of Primary + c1..c5: an insert
+rewrites `user_id` to the target account uid and `space_id` NULL (the
+sidebar's visible-rows filter), an update refreshes metadata from a newer
+source and union-merges the JSONL by timestamp, and target tombstones are
+respected. Running targets are SKIPPED + WARN unless `-AllowRunning` — the
+app keeps its chat list in memory, so synced chats show after a restart.
+Every apply takes a WAL-safe DB backup plus a complete per-session
+transcript/sidecar backup, journals `applying`, uses one DB transaction +
+verify-after, and automatically restores DB/files on failure (an
+interrupted batch is recovered before the next apply). Manifest/audit live
+under `<config>\.ghost-chat-sync-*`; `-Revert -ImportId` keeps rows
+modified since the import. All SQL lives in the Python core
+(`src\python\ghost\workbuddy.py`: `wb-chat-inventory`, `wb-chat-plan`,
+`wb-chat-signature`, `wb-chat-apply`, `wb-chat-revert`). The resident
+watcher polls the signature every 30s and applies on change (log at
+`%LOCALAPPDATA%\watch-workbuddy-chat-sync\chat-sync.log`). Specs:
+`docs\WORKBUDDY_CLONES_SPEC.md` + `docs\WORKBUDDY_CHAT_SYNC_SPEC.md`.
+Menu equivalents: launch Blue..Orange = WorkBuddy [1]-[5]; all five =
+WorkBuddy [6]; install shortcuts = WorkBuddy [7]; clone status =
+WorkBuddy [8]; taskbar watcher = WorkBuddy [9]; remove shortcuts =
+WorkBuddy [10]; reset Blue..Orange = WorkBuddy [11]-[15]; reset Primary =
+WorkBuddy [16]; reset ALL = WorkBuddy [17] (confirmation gate); Task
+Manager icons = WorkBuddy [18]; chat preview = WorkBuddy [19]; sync chats
+now = WorkBuddy [20]; chat sync watcher = WorkBuddy [21]; enable autostart
+= WorkBuddy [22]; disable autostart = WorkBuddy [23].
 
 ## Linux
 

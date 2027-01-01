@@ -21,9 +21,14 @@ param(
     [switch]$RemoveAutostart,
     [switch]$RequireAutostart,
     [switch]$RequireConverged,
-    [ValidateRange(5, 300)][int]$WorkerTimeoutSeconds = 300
+    [ValidateRange(5, 300)][int]$WorkerTimeoutSeconds = 300,
+
+    # Max sync backups to keep per profile (newest complete set). 0 = unlimited.
+    # Inherited by the Python chat-mesh core so backups stop growing forever.
+    [ValidateRange(0, 1000)][int]$Retention = 0
 )
 $ErrorActionPreference = 'Stop'
+$env:GHOST_AC2_BACKUP_RETENTION = "$Retention"
 $profiles = @('Primary','c1','c2','c3','c4','c5')
 $targets = if ($Target -ieq 'All') { $profiles } else { @($Target -split '\s*,\s*') }
 $targets = @(foreach ($name in $targets) {

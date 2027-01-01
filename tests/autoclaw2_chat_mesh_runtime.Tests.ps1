@@ -11,14 +11,16 @@ Describe 'AutoClaw2 chat runtime probe' {
         )
         # pwsh 7.6 unwraps a single-element JSON array on ConvertFrom-Json;
         # @() normalizes it back so indexing is safe on every host.
-        $busy = @((& $script:Probe -Processes $procs) | ConvertFrom-Json)
+        $decoded = (& $script:Probe -Processes $procs) | ConvertFrom-Json
+        $busy = @(foreach ($item in $decoded) { [string]$item })
         $busy.Count | Should -Be 1
         $busy[0] | Should -Be 'Primary'
     }
 
     It 'queues every target when a process cannot be attributed' {
         $procs = @([pscustomobject]@{ ProcessId = 101; ParentProcessId = 9; CommandLine = 'AutoClaw2-Blue.exe' })
-        $busy = @((& $script:Probe -Processes $procs) | ConvertFrom-Json)
+        $decoded = (& $script:Probe -Processes $procs) | ConvertFrom-Json
+        $busy = @(foreach ($item in $decoded) { [string]$item })
         $busy.Count | Should -Be 6
     }
 

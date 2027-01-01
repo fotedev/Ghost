@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from ghost import sqlite_ro_uri
 from ghost.autoclaw2_chat_lock import chat_writer
 
 STDIO_PREFIX = "stdio+v1:"
@@ -265,7 +266,7 @@ def resolve_profile(name, require_account=False, account_hint=None, for_chat=Fal
 # sqlite helpers
 
 def _uri(path):
-    return "file:" + path.replace("\\", "/") + "?mode=ro"
+    return sqlite_ro_uri(path)
 
 
 def ro_connect(path):
@@ -1132,6 +1133,57 @@ def merge_sources(servers, existing_rows):
             "manifest_absent": manifest_absent}
 
 
+def _backup_retention_limit():
+    """Max sync backups to keep per profile. 0/unset = unlimited (legacy).
+    Set via GHOST_AC2_BACKUP_RETENTION (the PowerShell sync scripts expose
+    this as -Retention). Must be a positive int; bad values are ignored."""
+    raw = os.environ.get("GHOST_AC2_BACKUP_RETENTION", "")
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return n if n > 0 else 0
+
+
+def _prune_backups(profile_dir, keep, protected):
+    """Keep the newest `keep` COMPLETE backup dirs; delete the rest via
+    shutil.rmtree. A backup is complete iff it contains runtime.sqlite.
+    `protected` (the just-created backup) is always kept and counts toward
+    the limit. Incomplete entries are pruned before complete ones. Failures
+    are skipped (best-effort), never fatal - retention must never break a
+    sync."""
+    root = os.path.join(profile_dir, BACKUP_DIR_NAME)
+    if not os.path.isdir(root):
+        return {"kept": 0, "pruned": 0, "skipped": 0}
+    protected_abs = os.path.abspath(protected)
+    entries = []
+    for name in os.listdir(root):
+        full = os.path.join(root, name)
+        if not os.path.isdir(full):
+            continue
+        complete = os.path.isfile(os.path.join(full, "runtime.sqlite"))
+        try:
+            mtime = os.path.getmtime(full)
+        except OSError:
+            mtime = 0
+        entries.append({"mtime": mtime, "full": full,
+                        "complete": complete,
+                        "protected": os.path.abspath(full) == protected_abs})
+    # Newest first; pin protected at the front so it is always kept; put
+    # incomplete entries last so they are the first to be pruned.
+    entries.sort(key=lambda e: (e["protected"], e["complete"], e["mtime"]),
+                 reverse=True)
+    to_remove = entries[keep:]
+    pruned = skipped = 0
+    for entry in to_remove:
+        try:
+            shutil.rmtree(entry["full"])
+            pruned += 1
+        except OSError:
+            skipped += 1  # locked by a reader - leave it, retry next run
+    return {"kept": min(keep, len(entries)), "pruned": pruned, "skipped": skipped}
+
+
 def _backup_db(db_path, profile_dir, tag):
     """Clean single-file backup via the sqlite3 backup API (WAL-safe)."""
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -1147,6 +1199,9 @@ def _backup_db(db_path, profile_dir, tag):
             dst.close()
     finally:
         src.close()
+    limit = _backup_retention_limit()
+    if limit:
+        _prune_backups(profile_dir, limit, dest_dir)
     return dest
 
 

@@ -41,6 +41,7 @@ jobs:
         run: |
           $config = New-PesterConfiguration
           $config.Run.Path = 'tests'
+          $config.Run.Exit = $true
           $config.Output.Verbosity = 'Detailed'
           $config.TestResult.Enabled = $true
           $config.TestResult.OutputPath = "$env:TEMP\test-results.xml"
@@ -72,6 +73,27 @@ jobs:
         shell: pwsh
         run: ./.bat-harness-test.ps1
 
+  windows-ps51:
+    name: Windows PowerShell 5.1 tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Pester
+        shell: powershell
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -Force
+
+      - name: Pester (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $config = New-PesterConfiguration
+          $config.Run.Path = 'tests'
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Normal'
+          Invoke-Pester -Configuration $config
+
   linux:
     name: Shell lint
     runs-on: ubuntu-latest
@@ -88,6 +110,23 @@ jobs:
             echo ":: checking $f"
             bash -n "$f"
           done
+
+  macos-shell:
+    name: macOS Bash 3.2 syntax
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: bash -n (stock macOS bash)
+        run: |
+          set -e
+          bash --version | head -n 1
+          for f in src/linux/*.sh src/macos/*.sh ghost.sh; do
+            echo ":: checking $f"
+            bash -n "$f"
+          done
+      # Syntax coverage only: application paths in ghost.platform remain
+      # derived/unverified until a live Mac confirms each mapped location.
 
   linux-helpers:
     name: Linux helper contract
@@ -199,7 +238,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
 

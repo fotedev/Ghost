@@ -340,3 +340,43 @@ primary mechanism; registry/MachineGuid changes alone do not flip app-side
 identity. Also confirm you ran the script for **every** tool the vendor's
 backend can correlate (all covered IDEs derive shared telemetry IDs from the
 same Windows registry source at first launch).
+
+## A WorkBuddy clone opened the Primary profile
+
+A bare `WorkBuddyAI.exe` launch opens the Primary profile — on versioned
+installs the root exe is a stub that drops the clone env — and so does
+`WorkBuddyAI-app.exe` started without env. Launch clones only via the
+`WorkBuddy <Color>` shortcuts or `src\windows\launch_workbuddy_clone.ps1`
+(WorkBuddy [1]-[5]; launch all = WorkBuddy [6]). The launcher resolves
+`-AppDir` → newest `versions\<ver>\WorkBuddyAI-app.exe` and always sets the
+four `WORKBUDDY_*` env vars (`WORKBUDDY_CONFIG_DIR`,
+`WORKBUDDY_USER_DATA_DIR`, `WORKBUDDY_INSTANCE_NUMBER`,
+`WORKBUDDY_DEVICE_ID`).
+
+## WorkBuddy chats do not appear in another instance
+
+`tools\sync_workbuddy_chats.ps1` skips RUNNING targets with a WARN unless
+`-AllowRunning` — the app keeps its chat list in memory, so synced chats
+show after a restart. Preview = WorkBuddy [19], sync now = WorkBuddy [20],
+resident watcher = WorkBuddy [21], watcher autostart = WorkBuddy [22] / [23].
+A brand-new clone pulls chats pre-launch (launcher step [2c/4]).
+
+## WorkBuddy taskbar buttons merged after an app update/relaunch
+
+The dedicated watcher `tools\watch_workbuddy_taskbar.ps1` (WorkBuddy [9])
+stamps window AUMIDs every 5 s; a stale in-memory watcher keeps old code
+until restarted — close it and relaunch WorkBuddy [9]. For Task Manager /
+dock readers (exe-image identity) rebuild the per-color exe copies:
+WorkBuddy [18] (`tools\patch_workbuddy_exe_identity.ps1`). The stock Primary
+shortcut self-heals a hijack via
+`tools\install_workbuddy_clone_shortcuts.ps1 -RepairPrimaryAumid`.
+
+## WorkBuddy device-id keeps reverting to MachineGuid
+
+The app's `device-id.machine` anti-copy anchor resets a copied `device-id`
+to HKLM MachineGuid. The launcher sets `WORKBUDDY_DEVICE_ID` from
+`<clone>\.workbuddy-clone-device-id`, and `reset_workbuddy.ps1` rotates both
+the `device-id` file (with `.machine` anchor repair) and the clone env
+source to the same fresh UUID. Telemetry that reads MachineGuid directly
+(`machine-uuid.js` / QIMEI) stays shared — see
+[WORKBUDDY_CLONES_SPEC.md](WORKBUDDY_CLONES_SPEC.md) §4.

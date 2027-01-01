@@ -76,9 +76,15 @@ if (magic !== 4 || !headerBufLenMatches || !payloadSizeMatches || !headerParses 
         if ($LASTEXITCODE -ne 0) { Set-ItResult -Skipped -Because "node is present but not runnable" }
 
         $engine = Join-Path $PSScriptRoot "..\tools\patch_zcode_icon_override.mjs"
-        $out = & $node $engine 2>&1
+        # PS 5.1 turns redirected native stderr into a terminating
+        # NativeCommandError under EAP=Stop. Capture it as data for this
+        # deliberately failing probe, then restore the caller's preference.
+        $oldEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { $out = & $node $engine 2>&1 }
+        finally { $ErrorActionPreference = $oldEap }
         $LASTEXITCODE | Should -Be 1
-        ($out -join " ") | Should -Match "usage"
+        (@($out) | ForEach-Object { [string]$_ }) -join " " | Should -Match "usage"
     }
 }
 

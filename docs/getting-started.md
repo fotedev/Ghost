@@ -164,16 +164,16 @@ honest limits: [WMI_SERIAL_SPOOFING.md](WMI_SERIAL_SPOOFING.md).
 .\src\windows\spoof_wmi_serials.ps1
 ```
 
-### 9. Other clone suites (Cline / OpenCode / AutoClaw2)
+### 9. Other clone suites (Cline / OpenCode / AutoClaw2 / WorkBuddy AI)
 
-The same "Primary + 5 clones" pattern exists for three more apps, each with
+The same "Primary + 5 clones" pattern exists for four more apps, each with
 its own spec doc (menu ranges: AutoClaw2 [1]-[25], Cline [1]-[23], OpenCode
-[1]-[27]):
+[1]-[27], WorkBuddy [1]-[23]):
 
 <p align="center">
-  <img src="../assets/preview.png" alt="Color-branded shortcut icons of all four clone suites" />
+  <img src="../assets/preview.png" alt="Color-branded shortcut icons of all five clone suites: ZCode, Cline, AutoClaw2, OpenCode and WorkBuddy AI" />
   <br/>
-  <em>One color vocabulary across all four suites: stock Primary icon + Blue/Yellow/Green/Red/Orange clones, plus the GHOST launcher icon.</em>
+  <em>One color vocabulary across all five suites (ZCode, Cline, AutoClaw2, OpenCode, WorkBuddy AI): stock Primary icon + Blue/Yellow/Green/Red/Orange clones, plus the GHOST launcher icon.</em>
 </p>
 
 - **Cline** (Tauri/WebView2) — env levers only (`CLINE_DIR`,
@@ -189,10 +189,130 @@ its own spec doc (menu ranges: AutoClaw2 [1]-[25], Cline [1]-[23], OpenCode
 - **AutoClaw2** (Electron, v2.1.1 "zwork") — pure env levers
   (`ZWORK_USER_DATA` + `AUTOCLAW_PROFILE_ROOT`), no patching; wired into
   `GHOST.bat` main [4] (rows [1]-[25]). [AUTOCLAW2_CLONES_SPEC.md](AUTOCLAW2_CLONES_SPEC.md)
+- **WorkBuddy AI** (Electron 37 desktop app, v5.13.4) — native env-lever
+  isolation with NO asar patch: `WORKBUDDY_CONFIG_DIR` +
+  `WORKBUDDY_USER_DATA_DIR` + `WORKBUDDY_INSTANCE_NUMBER` +
+  `WORKBUDDY_DEVICE_ID`. Clone root
+  `%USERPROFILE%\WorkBuddyClonesHome\c1..c5\.workbuddy-ai`, Primary
+  `~\.workbuddy-ai`; per-color exe copies + a dedicated taskbar watcher
+  (`tools/watch_workbuddy_taskbar.ps1`), all-to-all chat sync
+  (`tools/sync_workbuddy_chats.ps1` + `tools/watch_workbuddy_chat_sync.ps1`),
+  and `reset_workbuddy.ps1` (chats/settings kept). Wired into `GHOST.bat`
+  main [8] (rows [1]-[23]). [WORKBUDDY_CLONES_SPEC.md](WORKBUDDY_CLONES_SPEC.md) ·
+  [WORKBUDDY_CHAT_SYNC_SPEC.md](WORKBUDDY_CHAT_SYNC_SPEC.md)
 
-Command-level detail for all three suites (including the per-suite MCP
+Command-level detail for all four suites (including the per-suite MCP
 syncs, taskbar watchers, pressure reports and dry-run plan rows):
 [cli.md](cli.md).
+
+### 9b. WorkBuddy AI clones
+
+WorkBuddy AI (Electron 37, v5.13.4) clones ride the app's **native env
+levers** — no asar patch, no single-instance neutralization: each clone is
+just a different `WORKBUDDY_CONFIG_DIR` + `WORKBUDDY_USER_DATA_DIR` +
+`WORKBUDDY_INSTANCE_NUMBER`, and `WORKBUDDY_DEVICE_ID` pins its telemetry
+device id. Primary stays `~\.workbuddy-ai`; clones live under
+`%USERPROFILE%\WorkBuddyClonesHome\c1..c5\.workbuddy-ai`.
+
+> **Never launch a bare `WorkBuddyAI.exe`** — the root stub drops the env
+> and always opens the Primary profile. Use the launcher or the
+> `WorkBuddy Blue..Orange` shortcuts only, and never elevated.
+
+```powershell
+# Launch a clone (c1=Blue, c2=Yellow, c3=Green, c4=Red, c5=Orange)
+.\src\windows\launch_workbuddy_clone.ps1 -Instance c1
+.\src\windows\launch_workbuddy_clone.ps1 -Instance c3 -Status        # inspect, no launch
+.\src\windows\launch_workbuddy_clone.ps1 -Instance c2 -AppDir "$env:LOCALAPPDATA\Programs\WorkBuddyAI\versions\5.13.4"
+.\src\windows\launch_workbuddy_clone.ps1 -Instance c4 -MaxConcurrent 3 -NonInteractive
+.\src\windows\launch_workbuddy_clones_all.ps1                        # all five, sequential
+.\src\windows\launch_workbuddy_clones_all.ps1 -Status
+
+# Shortcuts (Desktop + Start menu: "WorkBuddy <Color>.lnk")
+.\tools\install_workbuddy_clone_shortcuts.ps1
+.\tools\install_workbuddy_clone_shortcuts.ps1 -Remove
+.\tools\install_workbuddy_clone_shortcuts.ps1 -RepairPrimaryAumid
+
+# Taskbar identity watcher (re-stamps window AUMIDs + kicks; heals the stock lnk)
+.\tools\watch_workbuddy_taskbar.ps1
+.\tools\watch_workbuddy_taskbar.ps1 -RunOnce
+
+# Per-color Task-Manager/dock exe copies (WorkBuddyAI-<Color>.exe)
+.\tools\patch_workbuddy_exe_identity.ps1 -Target All
+
+# Reset (rotates device-id on both channels; deletes auth stores)
+.\src\windows\reset_workbuddy.ps1 -Target c1 -DryRun    # plan only, no elevation
+.\src\windows\reset_workbuddy.ps1 -Target Primary
+.\src\windows\reset_workbuddy.ps1 -Target c1 -KeepLogin
+.\src\windows\reset_workbuddy.ps1 -Target All           # clones first, Primary last
+
+# Chat sync (all-to-all mesh; default = read-only preview)
+.\tools\sync_workbuddy_chats.ps1                                  # preview
+.\tools\sync_workbuddy_chats.ps1 -Apply
+.\tools\sync_workbuddy_chats.ps1 -From Primary -Instance c1 -Apply
+.\tools\sync_workbuddy_chats.ps1 -SessionIds <id1>,<id2> -Apply
+.\tools\sync_workbuddy_chats.ps1 -Apply -AllowRunning
+.\tools\sync_workbuddy_chats.ps1 -ReclaimOwners                   # one-shot owner adopt
+.\tools\sync_workbuddy_chats.ps1 -Revert -ImportId <import-id> -Instance c1
+
+# Chat sync watcher (30 s poll)
+.\tools\watch_workbuddy_chat_sync.ps1 -RunOnce
+.\tools\watch_workbuddy_chat_sync.ps1 -IntervalSeconds 30
+.\tools\watch_workbuddy_chat_sync.ps1 -InstallAutostart
+.\tools\watch_workbuddy_chat_sync.ps1 -RemoveAutostart
+```
+
+`reset_workbuddy.ps1` (`-Target Primary|c1..c5|All`, `-KeepLogin`,
+`-DryRun`) rotates `device-id` to a fresh UUIDv4 — the `.machine` anchor is
+preserved/repaired to the HKLM MachineGuid, and clones also rotate the
+launcher's `.workbuddy-clone-device-id` env source to the SAME UUID — and
+deletes the auth stores (`auth\workbuddy-desktop-ai.info*`, keyblob,
+login-device-nonce — skipped with `-KeepLogin`) plus the session Local
+State/network scrub, caches and logs. It **preserves** `workbuddy.db`
+(chats), settings, projects, sessions, memory, skills, plugins and
+runtimes. Backups + audit + restore script per target.
+
+`patch_workbuddy_exe_identity.ps1 -Target All` builds
+`WorkBuddyAI-Blue.exe` .. `WorkBuddyAI-Orange.exe` in the install version
+dir (`-Target c1..c5|All`, `-InstallDir`, `-DryRun`, `-Force`) with a
+colored icon group + `WorkBuddy AI <Color>` FileDescription; the launcher's
+step [2b/4] keeps them fresh and launches from the copy (stock-exe fallback
+warns loudly).
+
+`GHOST.bat` main **[8]** wires the same tools (rows [1]-[23]):
+
+| Row | Action | Script |
+|---|---|---|
+| [1]-[5] | Launch Blue / Yellow / Green / Red / Orange clone | `src\windows\launch_workbuddy_clone.ps1 -Instance c1..c5` |
+| [6] | Launch ALL clones (sequential) | `src\windows\launch_workbuddy_clones_all.ps1` |
+| [7] | Install clone shortcuts | `tools\install_workbuddy_clone_shortcuts.ps1` |
+| [8] | Clone status | `src\windows\launch_workbuddy_clones_all.ps1 -Status` |
+| [9] | Taskbar identity watcher | `tools\watch_workbuddy_taskbar.ps1` |
+| [10] | Remove clone shortcuts | `tools\install_workbuddy_clone_shortcuts.ps1 -Remove` |
+| [11]-[15] | Reset Blue..Orange clone | `src\windows\reset_workbuddy.ps1 -Target c1..c5` |
+| [16] | Reset Primary | `src\windows\reset_workbuddy.ps1 -Target Primary` |
+| [17] | Reset ALL profiles (confirm gate) | `src\windows\reset_workbuddy.ps1 -Target All` |
+| [18] | Rebuild clone Task Manager icons | `tools\patch_workbuddy_exe_identity.ps1 -Target All` |
+| [19] | Preview chat sync (read-only plan) | `tools\sync_workbuddy_chats.ps1` |
+| [20] | Sync chats now | `tools\sync_workbuddy_chats.ps1 -Apply` |
+| [21] | Chat sync watcher (30 s) | `tools\watch_workbuddy_chat_sync.ps1` |
+| [22] | Enable chat sync autostart | `tools\watch_workbuddy_chat_sync.ps1 -InstallAutostart` |
+| [23] | Disable chat sync autostart | `tools\watch_workbuddy_chat_sync.ps1 -RemoveAutostart` |
+
+Honest limits:
+
+- **Running targets are skipped by chat sync** (unless `-AllowRunning`): the
+  app keeps its chat list in memory, so a synced chat appears only after
+  that instance restarts. The launcher's pre-launch `[2c/4]` pull seeds a
+  closed clone before boot.
+- **Deep-link callbacks land on the Primary**: the shared `buddy-app://`
+  scheme (and the stub-registered suffixed schemes) is handled by the root
+  stub, which knows no env — clone browser-callback logins are the known
+  degraded flow.
+- Some telemetry still reads the HKLM MachineGuid directly
+  (`machine-uuid.js`) + QIMEI — shared signals no profile reset can rotate.
+
+Specs: [WORKBUDDY_CLONES_SPEC.md](WORKBUDDY_CLONES_SPEC.md) ·
+[WORKBUDDY_CHAT_SYNC_SPEC.md](WORKBUDDY_CHAT_SYNC_SPEC.md).
 
 ### 10. Maintenance rows (System & GHOST Maintenance)
 

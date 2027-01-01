@@ -34,8 +34,8 @@
 [CmdletBinding()]
 param(
     # Comma-separated or repeated; default = every suite.
-    [ValidateSet('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex')]
-    [string[]]$Suites = @('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex')
+    [ValidateSet('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex', 'workbuddy')]
+    [string[]]$Suites = @('zcode', 'autoclaw2', 'cline', 'opencode', 'claudecode', 'codex', 'workbuddy')
 )
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
